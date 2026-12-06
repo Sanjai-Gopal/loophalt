@@ -242,3 +242,11 @@ def scope_shadow_389():
 
 
 cursor.execute(q389)  # SQLI002-safe: the module q389 is a literal
+
+# --- Issue #571: SEC007 safe counterparts (must stay silent) ---
+import requests
+
+headers = {"Authorization": "Bearer " + api_token}
+requests.get("https://api.example.com/data", headers=headers, timeout=10)  # SEC007-safe: credential in header, not URL
+requests.get("https://api.example.com/data?page=2", timeout=10)  # SEC007-safe: non-sensitive query param
+requests.post("https://api.example.com/login", data={"password": pw}, timeout=10)  # SEC007-safe: credential in POST body

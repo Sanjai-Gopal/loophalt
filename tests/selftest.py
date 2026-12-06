@@ -287,7 +287,7 @@ EXPECTED = {
                    "REDOS001", "REDOS002", "LOG001", "ZIP001", "TLS002", "CRY001", "CRY005",
                    "LDAP001", "CSRF001", "HDR001", "DESER001", "DBG001",
                    "CRY002", "CRY003", "SEC003", "SEC004", "XPATH001", "CRY006", "EVAL005",
-                   "EXTRACT001", "LS001", "MSG001", "CLEAR001", "CRY007", "EVAL008"},
+                   "EXTRACT001", "LS001", "MSG001", "CLEAR001", "CRY007", "SEC007", "EVAL008"},
     "ts_vuln.ts": {"SQLI001", "SSRF001", "PATH001", "PATH002", "HDR001"},
     "ts_vuln.mts": {"SQLI001", "SSRF001", "PATH001", "PATH002", "HDR001"},
     "ts_vuln.cts": {"SQLI001", "SSRF001", "PATH001", "PATH002", "HDR001"},
@@ -298,7 +298,7 @@ EXPECTED = {
                    "CSRF001", "UPL001", "REDOS001", "REDOS002", "JWT002", "TLS002",
                    "CRY005", "LOG001", "LDAP001", "HDR001", "XSS006",
                    "CRY003", "CRY004", "XPATH001", "CRY006", "EXTRACT001", "SSH001", "ASSERT001",
-                   "CLEAR001", "CRY007", "EXC001"},
+                   "CLEAR001", "CRY007", "SEC007", "EXC001"},
     "py_suppress_next.py": {"EVAL001", "SEC001"},
     "mktemp_vuln.py": {"PATH003"},
     "tf_vuln.tf": {"TF001", "TF002", "TF003", "TF004"},
@@ -309,7 +309,7 @@ EXPECTED = {
                    "SSRF001", "PATH001", "PATH002",
                    "CRY001", "CRY002", "SEC003", "SEC004", "REDIR001", "EVAL001", "JWT001",
                    "DBG001", "PPROF001", "REDOS002", "CSRF001", "CRY006", "DOS001", "TMO001",
-                   "ZIP001", "NOSQL001", "CLEAR001", "EXC001"},
+                   "ZIP001", "NOSQL001", "CLEAR001", "EXC001", "CRY007"},
     "go_bare_listen.go": {"HDR001", "SEC002", "TMO001"},
     "php_vuln.php": {"CRY007", "SEC006", "SEC001", "SEC002", "SQLI004", "XSS004", "CMD004", "EVAL001", "EVAL003", "EVAL009",
                      "CRY001", "CRY002", "SSRF001", "TLS001", "PATH001",
@@ -332,7 +332,7 @@ EXPECTED = {
                      "DISP001", "REDIR001", "CLEAR001", "TLS001", "JWT002", "PATH001", "ERR001", "LDAP001", "TLS002", "TLS003", "CRLF001",
                      "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY006", "REDOS001", "ZIP001", "LOG001", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001", "UPL001", "BIND001", "SSTI001"},
     "ruby_vuln.erb": {"CMD005", "SQLI005", "EVAL004", "DESER003", "RAND005", "XSS007", "SSTI001", "MASS001"},
-    "cs_vuln.cs": {"SEC006", "CMD006", "SQLI006", "XSS008", "DESER004", "TLS005",
+    "cs_vuln.cs": {"CRY005", "SEC006", "CMD006", "SQLI006", "XSS008", "DESER004", "TLS005",
                    "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY001", "CRY002", "CRY003",
                    "CRY006", "CRY007", "AUTH001", "NOSQL001", "HDR001", "EXC001"},
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
@@ -356,7 +356,7 @@ CLEAN = ["js_clean.js", "ts_clean.ts", "ts_clean.mts", "php_clean.phtml", "py_cl
 # are subset assertions: they cannot notice when a rule stops firing for
 # one language. PINNED_MATRIX is the full set of (rule_id, language)
 # pairs that fire on at least one vulnerable fixture, measured
-# 2026-12-05 against current main (305 of 318 supported pairs).
+# 2026-12-05 against current main (308 of 321 supported pairs).
 # EXEMPT_MATRIX lists the 13 supported pairs that never fire on any
 # vulnerable fixture — no fixture exercises them yet. When a contributor
 # adds coverage for an exempt pair, they move it to PINNED_MATRIX in the
@@ -388,10 +388,10 @@ PINNED_MATRIX = {
     ("CRY002", "go"), ("CRY002", "js"), ("CRY002", "php"), ("CRY002", "py"),
     ("CRY002", "rb"), ("CRY002", "rs"), ("CRY003", "cs"), ("CRY003", "go"),
     ("CRY003", "js"), ("CRY003", "php"), ("CRY003", "py"), ("CRY004", "go"),
-    ("CRY004", "js"), ("CRY004", "php"), ("CRY004", "py"), ("CRY005", "go"),
+    ("CRY004", "js"), ("CRY004", "php"), ("CRY004", "py"), ("CRY005", "cs"), ("CRY005", "go"),
     ("CRY005", "js"), ("CRY005", "php"), ("CRY005", "py"), ("CRY006", "cs"),
     ("CRY006", "go"), ("CRY006", "js"), ("CRY006", "php"), ("CRY006", "py"),
-    ("CRY006", "rb"), ("CRY006", "rs"), ("CRY007", "cs"), ("CRY007", "js"),
+    ("CRY006", "rb"), ("CRY006", "rs"), ("CRY007", "cs"), ("CRY007", "go"), ("CRY007", "js"),
     ("CRY007", "php"), ("CRY007", "py"), ("CSRF001", "go"), ("CSRF001", "js"),
     ("CSRF001", "php"), ("CSRF001", "py"), ("DBG001", "go"), ("DBG001", "js"),
     ("DBG001", "php"),
@@ -430,6 +430,7 @@ PINNED_MATRIX = {
     ("SEC005", "py"), ("SEC005", "rb"), ("SEC005", "rs"),
     ("SEC006", "cs"), ("SEC006", "go"), ("SEC006", "js"), ("SEC006", "php"),
     ("SEC006", "py"), ("SEC006", "rb"), ("SEC006", "rs"),
+    ("SEC007", "js"), ("SEC007", "py"),
     ("SQLI001", "js"), ("SQLI002", "py"), ("SQLI003", "go"), ("SQLI004", "php"),
     ("SQLI005", "rb"), ("SQLI006", "cs"), ("SQLI007", "rs"), ("SSH001", "py"),
     ("SSRF001", "go"), ("SSRF001", "js"), ("SSRF001", "php"), ("SSRF001", "py"),
@@ -1241,8 +1242,8 @@ class TestFixtures(unittest.TestCase):
         self.assertTrue(results, "SARIF has no results")
         self.assertTrue(all("ruleId" in r for r in results))
         # every rule carries full metadata, not just the ones that fired
-        self.assertEqual(len(rules), 116, "SARIF should list all 116 rules")
-        self.assertEqual(len({r["id"] for r in rules}), 116,
+        self.assertEqual(len(rules), 117, "SARIF should list all 117 rules")
+        self.assertEqual(len({r["id"] for r in rules}), 117,
                          "SARIF rule IDs must be unique")
         for rule in rules:
             with self.subTest(rule=rule["id"]):
@@ -1276,14 +1277,16 @@ class TestFixtures(unittest.TestCase):
         with workflow-command escaping, and exit code unchanged."""
         code, lines = scan_annotations(os.path.join(FIX, "py_vuln.py"))
         self.assertEqual(code, 1)
-        # 75 = 72 before the SEC006 fixture line (issue #585) plus the two
-        # findings that line adds: SEC006 (critical) and SEC005 (medium),
-        # plus the CMD002 finding the issue #389 `global` fixture line adds.
-        self.assertEqual(len(lines), 75)
+        # 80 = 74 before the SEC007 fixture block (issue #571) plus the
+        # five findings that block adds: SEC001 (high) on the api_key
+        # assignment, SSRF001 (high) on the tainted-URL line, and three
+        # SEC007 (medium) findings, plus the CMD002 finding the issue
+        # #389 `global` fixture line adds.
+        self.assertEqual(len(lines), 80)
         errors = [l for l in lines if l.startswith("::error ")]
         warnings = [l for l in lines if l.startswith("::warning ")]
-        self.assertEqual(len(errors), 50)
-        self.assertEqual(len(warnings), 25)
+        self.assertEqual(len(errors), 52)
+        self.assertEqual(len(warnings), 28)
         for line in lines:
             self.assertRegex(
                 line,
@@ -1316,10 +1319,13 @@ class TestFixtures(unittest.TestCase):
         code, lines = scan_annotations(os.path.join(FIX, "py_vuln.py"),
                                        "--severity", "high")
         self.assertEqual(code, 1)
-        # 50: the SEC006 fixture line adds one critical finding; its SEC005
-        # companion is medium and is filtered out here; the issue #389
-        # `global` fixture line adds one critical CMD002 finding.
-        self.assertEqual(len(lines), 50)
+        # 52: the SEC006 fixture line adds one critical finding; its SEC005
+        # companion is medium and is filtered out here. The SEC007 block
+        # adds two more high findings (SEC001 on the api_key assignment,
+        # SSRF001 on the tainted-URL line); its SEC007 findings are
+        # medium and are filtered out here. The issue #389 `global`
+        # fixture line adds one critical CMD002 finding.
+        self.assertEqual(len(lines), 52)
         self.assertFalse(any(l.startswith("::warning ") for l in lines))
 
     def test_severity_filters_whole_run(self):
@@ -1476,12 +1482,12 @@ class TestFixtures(unittest.TestCase):
                     validate_sarif(doc, self)
 
     def test_sarif_zero_findings_full_rules(self):
-        """A clean scan (0 results) still lists all 116 rules with full        descriptions and help links (issue #7)."""
+        """A clean scan (0 results) still lists all 117 rules with full        descriptions and help links (issue #7)."""
         code, sarif = scan_sarif(os.path.join(FIX, "py_clean.py"))
         self.assertEqual(code, 0)
         rules = sarif["runs"][0]["tool"]["driver"]["rules"]
         self.assertEqual(sarif["runs"][0]["results"], [])
-        self.assertEqual(len(rules), 116)
+        self.assertEqual(len(rules), 117)
         self.assertTrue(all(
             r.get("fullDescription", {}).get("text", "").strip()
             and r.get("help", {}).get("text", "").strip()
@@ -1845,7 +1851,7 @@ class TestFixtures(unittest.TestCase):
             [sys.executable, SCANNER, "scan", "--rules", "."],
             capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("116 rules total", proc.stdout)
+        self.assertIn("117 rules total", proc.stdout)
         total = re.search(r"\b(\d+) rules total\b", proc.stdout)
         self.assertIsNotNone(total, "--rules output has no rule count")
         with open(os.path.join(ROOT, "action.yml"), encoding="utf-8") as fh:
@@ -1999,6 +2005,81 @@ class TestFixtures(unittest.TestCase):
         self.assertIn('jobs: "4"', readme,
                       "README has no parallel cached scan example")
 
+    def test_action_history_input(self):
+        """Issue #587: the Action can run a git-history scan.
+
+        `--history` is documented as a first-class mode but the composite
+        action could only ever scan the working tree, so a repository adopting
+        Loophalt through the Action could not run its secrets audit at all.
+        It is a boolean input, so it does not fit the value-input loop in
+        test_action_inputs.
+        """
+        with open(os.path.join(ROOT, "action.yml"), encoding="utf-8") as fh:
+            action = fh.read()
+        block = re.search(r"^  history:\n((?:    .*\n)+)", action, re.MULTILINE)
+        self.assertIsNotNone(block, "action.yml has no history input")
+        self.assertIn('default: "false"', block.group(1),
+                      "history must default to false so behaviour is unchanged")
+        desc = re.search(r'description: "(.*)"', block.group(1))
+        self.assertIsNotNone(desc)
+        self.assertIn("history", desc.group(1).lower())
+        self.assertIn("SCAN_HISTORY: ${{ inputs.history }}", action,
+                      "action.yml does not wire inputs.history to SCAN_HISTORY")
+        self.assertIn('if [ "$SCAN_HISTORY" = "true" ]; then', action,
+                      "history is not gated on the boolean value")
+        self.assertIn("args+=(--history)", action,
+                      "history is not appended to the scanner args")
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
+            readme = fh.read()
+        self.assertIn("`history`", readme, "README does not document the history input")
+
+    @unittest.skipUnless(shutil.which("bash"), "GitHub Action requires bash")
+    def test_action_history_flag_is_built_from_the_input(self):
+        """Run the composite script with a stub scanner and inspect argv.
+
+        Asserting the YAML text alone would still pass if the flag were built
+        in the wrong branch, so the script is executed for both values.
+        """
+        with open(os.path.join(ROOT, "action.yml"), encoding="utf-8") as fh:
+            action = fh.read()
+        block = re.search(r"(?m)^      run: \|\n((?:        .*\n|\n)+)", action)
+        self.assertIsNotNone(block)
+        script = "\n".join(line[8:] for line in block.group(1).splitlines())
+        script = script.replace("${{ github.action_path }}", "$LOOPHALT_ACTION_PATH")
+        with tempfile.TemporaryDirectory() as tmp:
+            stub_dir = os.path.join(tmp, "bin")
+            os.mkdir(stub_dir)
+            argv_file = os.path.join(tmp, "argv")
+            stub = os.path.join(stub_dir, "python3")
+            with open(stub, "w", encoding="utf-8") as fh:
+                fh.write('#!/bin/bash\nprintf "%s\\n" "$@" > ' + argv_file + "\nexit 0\n")
+            os.chmod(stub, 0o755)
+            for index, (value, expected) in enumerate((
+                    ("false", False), ("true", True),
+                    ("", False), ("TRUE", False))):
+                with self.subTest(history=value):
+                    if os.path.exists(argv_file):
+                        os.unlink(argv_file)
+                    work = os.path.join(tmp, f"run{index}")
+                    os.mkdir(work)
+                    env = dict(os.environ)
+                    env.update({key: "" for key in re.findall(
+                        r"(?m)^        (SCAN_[A-Z_]+):", action)})
+                    env.update(SCAN_PATH=".", SCAN_SEVERITY="medium",
+                               SCAN_FAIL_ON="high", SCAN_HISTORY=value,
+                               GITHUB_OUTPUT=os.path.join(work, "out"),
+                               LOOPHALT_ACTION_PATH=ROOT,
+                               PATH=stub_dir + os.pathsep + env["PATH"])
+                    proc = subprocess.run(
+                        [shutil.which("bash"), "--noprofile", "--norc", "-e",
+                         "-o", "pipefail", "-c", script],
+                        cwd=work, env=env, capture_output=True, text=True)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    with open(argv_file, encoding="utf-8") as fh:
+                        argv = fh.read().split()
+                    self.assertEqual("--history" in argv, expected,
+                                     f"history={value!r} produced {argv}")
+
     @unittest.skipUnless(shutil.which("bash"), "GitHub Action requires bash")
     def test_action_scan_distinguishes_errors_from_findings(self):
         """Execute the action's scan script: usage errors stop it, findings do not."""
@@ -2056,8 +2137,8 @@ class TestFixtures(unittest.TestCase):
             capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(proc.returncode, 0)
         ids = sorted(set(re.findall(r"\b[A-Z]+\d{3}\b", proc.stdout)))
-        self.assertEqual(len(ids), 116,
-                         "--rules should list 116 rule IDs")
+        self.assertEqual(len(ids), 117,
+                         "--rules should list 117 rule IDs")
         for rid in ids:
             with self.subTest(rule=rid):
                 proc = subprocess.run(
@@ -3486,6 +3567,99 @@ class TestFixtures(unittest.TestCase):
                     self.assertEqual(
                         [f["rule_id"] for f in data["findings"]], [rule],
                         f"{name} was not scanned as expected")
+
+    def test_taint_note_names_the_full_inline_source(self):
+        """Issue #573: the note must show the call, not the pattern's prefix.
+
+        TAINT_SOURCES patterns end at the opening paren or inside the key
+        string, so `m.group(0)` is a stub: the console and the JSON
+        `taint_flow` field both said `taint: input( -> system`.
+        """
+        cases = [
+            ('import os\nos.system(input("direct: "))\n',
+             'input("direct: ") -> system'),
+            ("import os\nos.system(os.environ.get('HTTP_X'))\n",
+             "os.environ.get('HTTP_X') -> system"),
+            # a `)` inside the argument must not end the call early
+            ('import os\nos.system(input("a) trick"))\n',
+             'input("a) trick") -> system'),
+        ]
+        for source, expected in cases:
+            with self.subTest(note=expected):
+                with tempfile.TemporaryDirectory() as tmp:
+                    target = os.path.join(tmp, "t.py")
+                    with open(target, "w") as fh:
+                        fh.write(source)
+                    _code, findings = scan(target)
+                    notes = [f["taint_flow"] for f in findings
+                             if f["taint_flow"]]
+                    self.assertIn(expected, notes, notes)
+
+    def test_variable_taint_notes_are_unchanged(self):
+        """The assignment path already read correctly; keep it that way."""
+        source = 'import os\nx = input("cmd: ")\nos.system(x)\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "v.py")
+            with open(target, "w") as fh:
+                fh.write(source)
+            _code, findings = scan(target)
+            notes = [f["taint_flow"] for f in findings if f["taint_flow"]]
+            self.assertIn('input("cmd: ") -> system', notes, notes)
+    def test_baseline_hidden_findings_are_counted(self):
+        """Issue #579: a suppressed finding must not vanish silently.
+
+        With `--baseline` the console said "No loophalts found" and the JSON
+        summary was all zeros, so a clean scan and a scan whose findings were
+        all known were indistinguishable.
+        """
+        vuln = 'import os\nos.system(input("a"))\n'
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "a.py")
+            with open(target, "w") as fh:
+                fh.write(vuln)
+            base = os.path.join(d, "base.json")
+            proc = subprocess.run(
+                [sys.executable, SCANNER, "scan", target,
+                 "--write-baseline", base, "--no-color"],
+                capture_output=True, text=True, cwd=ROOT)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+            out = os.path.join(d, "out.json")
+            proc = subprocess.run(
+                [sys.executable, SCANNER, "scan", target,
+                 "--baseline", base, "--json", out, "--no-color"],
+                capture_output=True, text=True, cwd=ROOT)
+            with open(out, encoding="utf-8") as fh:
+                data = json.load(fh)
+            self.assertEqual(data["findings"], [])
+            self.assertEqual(data["summary"]["baseline_hidden"], 1,
+                             "the suppressed finding was not counted")
+            self.assertIn("1 finding(s) hidden by baseline", proc.stdout)
+
+    def test_empty_baseline_reports_nothing_hidden(self):
+        """The counterpart: nothing to hide means zero, not a missing key."""
+        with tempfile.TemporaryDirectory() as d:
+            clean = os.path.join(d, "clean.py")
+            with open(clean, "w") as fh:
+                fh.write("x = 1\n")
+            base = os.path.join(d, "base.json")
+            subprocess.run(
+                [sys.executable, SCANNER, "scan", clean,
+                 "--write-baseline", base, "--no-color"],
+                capture_output=True, text=True, cwd=ROOT)
+            target = os.path.join(d, "a.py")
+            with open(target, "w") as fh:
+                fh.write('import os\nos.system(input("a"))\n')
+            out = os.path.join(d, "out.json")
+            proc = subprocess.run(
+                [sys.executable, SCANNER, "scan", target,
+                 "--baseline", base, "--json", out, "--no-color"],
+                capture_output=True, text=True, cwd=ROOT)
+            with open(out, encoding="utf-8") as fh:
+                data = json.load(fh)
+            self.assertEqual(len(data["findings"]), 1)
+            self.assertEqual(data["summary"]["baseline_hidden"], 0)
+            self.assertNotIn("hidden by baseline", proc.stdout)
 
     def test_no_rule_metadata_leaks_a_format_placeholder(self):
         """Issue #581: the catalogue paths must not show `{name}`-style text.
@@ -5487,6 +5661,13 @@ class TestFixtures(unittest.TestCase):
                     "}\n",
                     {("CRY007", 4, "high"), ("CRY007", 5, "medium"),
                      ("CRY007", 6, "high")}),
+            ".go": ("package main\n"
+                    "import \"golang.org/x/crypto/bcrypt\"\n"
+                    "func f(pw []byte) {\n"
+                    "    _, _ = bcrypt.GenerateFromPassword(pw, 4)\n"
+                    "    _, _ = bcrypt.GenerateFromPassword(pw, 7)\n"
+                    "}\n",
+                    {("CRY007", 4, "high"), ("CRY007", 5, "medium")}),
         }
         for suffix, (src, expected) in cases.items():
             with tempfile.NamedTemporaryFile(
@@ -5537,6 +5718,13 @@ class TestFixtures(unittest.TestCase):
                     "var b = BCrypt.Net.BCrypt.HashPassword(pw, "
                     "\"$2a$12$abcdefghijklmnopqrstuv\");\n"
                     "var c = BCrypt.Net.BCrypt.HashPassword(pw);\n"),
+            ".go": ("package main\n"
+                    "import \"golang.org/x/crypto/bcrypt\"\n"
+                    "func f(pw []byte, cost int) {\n"
+                    "    _, _ = bcrypt.GenerateFromPassword(pw, 12)\n"
+                    "    _, _ = bcrypt.GenerateFromPassword(pw, bcrypt.DefaultCost)\n"
+                    "    _, _ = bcrypt.GenerateFromPassword(pw, cost)\n"
+                    "}\n"),
         }
         for suffix, src in clean.items():
             with tempfile.NamedTemporaryFile(
@@ -5548,6 +5736,89 @@ class TestFixtures(unittest.TestCase):
                 self.assertNotIn(
                     "CRY007", [f.rule_id for f in findings],
                     f"{suffix}: CRY007 fired on a safe cost")
+            finally:
+                os.unlink(path)
+
+    def test_sec007_credential_in_url_query(self):
+        """SEC007 (fixes #571): a credential in a URL query string
+        fires — the variable, taint and literal shapes — while the
+        same credential in an Authorization header, a non-sensitive
+        query parameter or a POST body stays silent. The message
+        names the query parameter found."""
+        sys.path.insert(0, ROOT)
+        import loophalt
+        cases = {
+            ".py": ("import requests\n"
+                    "api_key = \"sk-live-9f2c4a7d1e5b8a3c\"\n"
+                    "url = \"https://api.example.com/data?api_key=\" + api_key\n"
+                    "requests.get(url, timeout=10)\n"
+                    "token = request.args.get(\"token\")\n"
+                    "requests.get(\"https://api.example.com/data?token=\" + token, timeout=10)\n"
+                    "requests.get(\"https://api.example.com/data?password=hunter2\", timeout=10)\n"
+                    "requests.get(\"https://api.example.com/data?api_key=\" + api_key, timeout=10)\n",
+                    {("SEC007", 4, "medium"), ("SEC007", 6, "medium"),
+                     ("SEC007", 7, "medium"), ("SEC007", 8, "medium")}),
+            ".js": ("const apiKey = \"sk-live-9f2c4a7d1e5b8a3c\";\n"
+                    "const keyUrl = \"https://api.example.com/data?api_key=\" + apiKey;\n"
+                    "fetch(keyUrl);\n"
+                    "const token = req.query.token;\n"
+                    "fetch(\"https://api.example.com/data?token=\" + token);\n"
+                    "await axios.get(`https://api.example.com/data?secret=${secret}`);\n"
+                    "fetch(\"https://api.example.com/data?password=hunter2\");\n",
+                    {("SEC007", 3, "medium"), ("SEC007", 5, "medium"),
+                     ("SEC007", 6, "medium"), ("SEC007", 7, "medium")}),
+        }
+        for suffix, (src, expected) in cases.items():
+            with tempfile.NamedTemporaryFile(
+                    suffix=suffix, mode="w", delete=False) as tmp:
+                tmp.write(src)
+                path = tmp.name
+            try:
+                findings = loophalt.scan_file(path)
+                got = {(f.rule_id, f.line, f.severity) for f in findings
+                       if f.rule_id == "SEC007"}
+                self.assertEqual(
+                    got, expected,
+                    f"{suffix}: SEC007 mismatch (got {sorted(got)})")
+            finally:
+                os.unlink(path)
+        # The message names the query parameter found (issue #571 acceptance).
+        with tempfile.NamedTemporaryFile(
+                suffix=".py", mode="w", delete=False) as tmp:
+            tmp.write("import requests\n"
+                      "url = \"https://api.example.com/data?api_key=\" + api_key\n"
+                      "requests.get(url, timeout=10)\n")
+            path = tmp.name
+        try:
+            findings = loophalt.scan_file(path)
+            sec007 = [f for f in findings if f.rule_id == "SEC007"]
+            self.assertEqual(len(sec007), 1)
+            self.assertEqual(
+                sec007[0].title,
+                "Credential in URL query string (?api_key=)")
+        finally:
+            os.unlink(path)
+        clean = {
+            ".py": ("import requests\n"
+                    "headers = {\"Authorization\": \"Bearer \" + api_token}\n"
+                    "requests.get(\"https://api.example.com/data\", headers=headers, timeout=10)\n"
+                    "requests.get(\"https://api.example.com/data?page=2\", timeout=10)\n"
+                    "requests.post(\"https://api.example.com/login\", data={\"password\": pw}, timeout=10)\n"),
+            ".js": ("const authHeaders = { Authorization: \"Bearer \" + authToken };\n"
+                    "fetch(\"https://api.example.com/data\", { headers: authHeaders });\n"
+                    "fetch(\"https://api.example.com/data?page=2\");\n"
+                    "fetch(\"https://api.example.com/data\", { method: \"POST\", body: JSON.stringify({ password: pw }) });\n"),
+        }
+        for suffix, src in clean.items():
+            with tempfile.NamedTemporaryFile(
+                    suffix=suffix, mode="w", delete=False) as tmp:
+                tmp.write(src)
+                path = tmp.name
+            try:
+                findings = loophalt.scan_file(path)
+                self.assertNotIn(
+                    "SEC007", [f.rule_id for f in findings],
+                    f"{suffix}: SEC007 fired on a safe credential placement")
             finally:
                 os.unlink(path)
 
@@ -6646,6 +6917,60 @@ class TestFixtures(unittest.TestCase):
                              "did not silence line 10")
         finally:
             os.unlink(path)
+
+    def test_suppression_trailing_comment_does_not_leak(self):
+        """Issue #578: a trailing loophalt:ignore on a finding line
+        silences that line only -- it must not leak onto the next
+        line's finding. The above-line form still works, but only
+        from a comment-only line."""
+        sys.path.insert(0, ROOT)
+        import loophalt
+
+        def scan_lines(lines, suffix):
+            with tempfile.NamedTemporaryFile(
+                    suffix=suffix, mode="w", delete=False) as tmp:
+                tmp.write("".join(lines))
+                path = tmp.name
+            try:
+                findings = loophalt.scan_file(path)
+                return {(f.line, f.rule_id) for f in findings}
+            finally:
+                os.unlink(path)
+
+        # One trailing-ignored line, then an unsuppressed finding.
+        got = scan_lines([
+            "import os\n",
+            'os.system(input("x"))  # loophalt:ignore CMD002\n',
+            'os.system(input("y"))\n',
+        ], ".py")
+        self.assertEqual(got, {(3, "CMD002")},
+                         "trailing ignore leaked onto the next line")
+        # Two trailing-ignored lines, then a third line still fires.
+        got = scan_lines([
+            "import os\n",
+            'os.system(input("x"))  # loophalt:ignore CMD002\n',
+            'os.system(input("y"))  # loophalt:ignore CMD002\n',
+            'os.system(input("z"))\n',
+        ], ".py")
+        self.assertEqual(got, {(4, "CMD002")},
+                         "stacked trailing ignores leaked onto line 4")
+        # Same leak in JS: the trailing ignore silences line 1 only.
+        got = scan_lines([
+            "eval(a); // loophalt:ignore EVAL001\n",
+            "eval(req.query.b);\n",
+        ], ".js")
+        self.assertEqual(got, {(2, "EVAL001")},
+                         "trailing JS ignore leaked onto the next line")
+        # Control: a standalone comment above still suppresses the
+        # next line, and only the next line.
+        got = scan_lines([
+            "import os\n",
+            "# loophalt:ignore CMD002\n",
+            'os.system(input("x"))\n',
+            'os.system(input("y"))\n',
+        ], ".py")
+        self.assertEqual(got, {(4, "CMD002")},
+                         "comment-only above-line ignore regressed")
 
     def test_config_file(self):
         """A .loophalt.json can disable rules, override severities and
@@ -8964,20 +9289,23 @@ class TestCache(unittest.TestCase):
         added for PHP mail() header injection (issue #486), and to 28
         when EXC001 was ported to C# (issue #592), and to 29 when
         CRY007 was ported to PHP (issue #589), and to 30 when
-        CSRF001 was ported to PHP (issue #165), and to 31 when Python
-        taint learned function scope (issue #389); the
+        CSRF001 was ported to PHP (issue #165), and to 31 when CRY007
+        was ported to Go (issue #567), and to 32 when CRY005 was
+        ported to C# (issue #566), and to 33 when Python taint learned
+        function scope (issue #389); the
         version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 31,
-                         "CACHE_VERSION must be 31 after the Python "
-                         "function-scope taint fix (issue #389) landed on "
-                         "top of the CSRF001 PHP port (issue #165), the "
-                         "CRY007 PHP port (issue #589), the EXC001 C# port "
-                         "(issue #592), CRLF002 (issue #486), the HDR001 "
-                         "C# port (issue #467) and the EXC001 Go port "
-                         "(#361)")
+        self.assertEqual(loophalt.CACHE_VERSION, 33,
+                         "CACHE_VERSION must be 33 after Python taint "
+                         "learned function scope (issue #389) landed on "
+                         "top of the CRY005 C# port (issue #566), the "
+                         "CRY007 Go port (issue #567), the CSRF001 PHP "
+                         "port (issue #165), the CRY007 PHP port "
+                         "(issue #589), the EXC001 C# port (issue #592), "
+                         "CRLF002 (issue #486), the HDR001 C# port "
+                         "(issue #467) and the EXC001 Go port (#361)")
         # The original guard pinned VERSION to the release current when
         # PR #112 landed; releases since then (1.3.0) legitimately move
         # VERSION, so assert its shape instead of a frozen value.
@@ -11879,6 +12207,59 @@ class TestIssue489AssignPatternLongLine(unittest.TestCase):
                 found = [m.group(1) for m in
                          re.finditer(loophalt.ASSIGN_PATTERNS[lang][idx], line)]
                 self.assertIn(expected, found)
+
+
+class TestIssue489FormattedSitesLongLine(unittest.TestCase):
+    """Issue #489: _formatted_sites must not go quadratic on a long line
+    that passes the DNF pre-filter. The patterns shared an unanchored
+    `NAME\\s*=` prefix, so a 10 KB line containing the gate literals
+    (e.g. `=` and `f` in a comment) cost ~2 s of \\w* backtracking and
+    a 50 KB line ~50 s. The (?<!\\w) identifier-start guard (same as
+    ASSIGN_PATTERNS) leaves one attempt per identifier run."""
+
+    def test_gate_passing_long_lines_are_fast(self):
+        sys.path.insert(0, ROOT)
+        import loophalt
+        # Each line contains its pattern's gate literals but no real
+        # formatted-string assignment, so the regex itself runs.
+        cases = [
+            ("py", "#" + "a" * 50000 + " = f"),
+            ("py", "a" * 50000 + ' = "x" %'),
+            ("js", "a" * 50000 + " = `x` ${"),
+            ("go", "a" * 50000 + " := fmt.Sprintf x ("),
+            ("php", "$" + "a" * 50000 + ' = "x'),
+            ("cs", "a" * 50000 + ' = $"x" {'),
+            ("rs", "a" * 50000 + " = format! x ("),
+        ]
+        for lang, line in cases:
+            with self.subTest(lang=lang):
+                start = time.monotonic()
+                sites = loophalt._formatted_sites([line], lang)
+                self.assertLess(
+                    time.monotonic() - start, 5.0,
+                    "a 50 KB %s line must not backtrack quadratically"
+                    % lang)
+                self.assertEqual(sites, [])
+
+    def test_formatted_detection_unchanged(self):
+        sys.path.insert(0, ROOT)
+        import loophalt
+        cases = [
+            ("py", 'q = f"SELECT * FROM t WHERE id = {uid}"', "q"),
+            ("py", 'self.q = f"SELECT {uid}"', "q"),
+            ("py", 'q = "SELECT %s" % uid', "q"),
+            ("js", "const q = `SELECT ${uid}`;", "q"),
+            ("js", "obj.q = `SELECT ${uid}`;", "q"),
+            ("go", 'q := fmt.Sprintf("SELECT %d", uid)', "q"),
+            ("php", '$q = "SELECT $uid";', "$q"),
+            ("cs", 'var q = $"SELECT {uid}";', "q"),
+            ("rs", 'let q = format!("SELECT {}", uid);', "q"),
+        ]
+        for lang, line, expected in cases:
+            with self.subTest(lang=lang, line=line):
+                self.assertEqual(
+                    loophalt._formatted_sites([line], lang),
+                    [(expected, 0)])
 
 
 class TestIssue580Bind001RubyHost(unittest.TestCase):

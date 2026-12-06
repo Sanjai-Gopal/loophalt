@@ -54,6 +54,18 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   (rounds 12) and a non-numeric cost stay silent. Python, JS and C#
   fixtures extended and covered by selftest; `scan --rules` lists
   CRY007 with `js,py,cs`.
+- **SEC007 — credential in a URL query string (fixes #571)** — a new
+  rule (medium, CWE-598) for an API key / token / password sent as a
+  `?name=` / `&name=` query parameter to an outbound HTTP call
+  (`requests.*` / `httpx.*` / `urllib.request.urlopen`, `fetch` /
+  `axios.*` / `https.get|request`): it fires on the literal shape
+  (`?api_key=` in the URL passed to the call), the taint shape (a
+  tainted value concatenated into the query string) and the variable
+  shape (the URL built in a variable, then passed to the call). The
+  same credential in an `Authorization` header, a non-sensitive query
+  parameter (`?page=2`) or a POST body stays silent. Python and JS
+  fixtures extended and covered by selftest; `scan --rules` lists
+  SEC007 with `py,js`.
 - **CRLF002 — PHP mail() header injection (fixes #486)** — a new
   rule (high, CWE-113) for PHP's `mail()`, whose 4th argument
   (`$additional_headers`) is written verbatim into the SMTP message
@@ -430,6 +442,19 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   literals, assignments and declarations are judged by position.
 
 ### Performance
+
+- **`_formatted_sites` no longer quadratic on long lines (fixes
+  #489)** — the formatted-string assignment patterns shared an
+  unanchored `NAME\s*=` prefix, so on a long line that happened to
+  contain the pre-filter's gate literals (e.g. a 10 KB comment or
+  string literal containing `=` and `f`) the search retried at every
+  position inside a run of word characters and `\w*` backtracked to
+  the end of the line each time: ~2 s at 10 KB, ~50 s at 50 KB.
+  Every pattern now carries the same `(?<!\w)` identifier-start
+  guard `ASSIGN_PATTERNS` got for this issue, so a match can only
+  start where an identifier starts; the same 50 KB lines now take
+  milliseconds and formatted-string detection is unchanged
+  (selftest `TestIssue489FormattedSitesLongLine`).
 
 - **Minified / very long lines scan ~2.7x faster (fixes #141)** — a
   983 KB one-line JS bundle took ~3.6 s and now takes ~1.3 s on the

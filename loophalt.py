@@ -112,10 +112,14 @@ VERSION = "1.4.0"
 # password_hash() calls with a low cost are now reported.
 # v30: CSRF001 now checks PHP files (issue #165), so POST handlers with
 # no CSRF token check are now reported.
-# v31: Python taint now respects function scope (issue #389), so a
+# v31: CRY007 now checks Go files (issue #567), so previously silent
+# bcrypt.GenerateFromPassword() calls with a low cost are now reported.
+# v32: CRY005 now checks C# files (issue #566), so previously silent ECB-mode
+# and all-zero-IV uses are now reported.
+# v33: Python taint now respects function scope (issue #389), so a
 # same-named local no longer taints the module-level variable and
 # caches need rescanning.
-CACHE_VERSION = 31
+CACHE_VERSION = 33
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -2210,6 +2214,49 @@ def tainted_in_call(arg_text, tainted):
     return None
 
 
+def _source_call_text(args, m):
+    r"""The full source call, not the pattern's prefix (issue #573).
+
+    TAINT_SOURCES patterns stop where the shape ends — ``input\s*\(`` ends at
+    the opening paren, and ``os\.environ\.get\s*\(\s*['"]HTTP_`` ends inside
+    the key string — so `m.group(0)` is a stub like `input(`. Left as-is it
+    reached the console and the JSON/SARIF `taint_flow` field as
+    `taint: input( -> system`. Extend to the balanced closing paren, tracking
+    quotes so a `)` inside the argument does not end the call early.
+
+    The scan starts at the match, not after it, so a pattern that ends inside a
+    string (`...HTTP_`) is recognised as already being inside one. Patterns
+    with no unbalanced paren (`request.args`, `sys.argv`) are returned
+    unchanged.
+    """
+    text = m.group(0)
+    if "(" not in args[m.start():m.end()]:
+        return text
+    depth = 0
+    quote = None
+    escaped = False
+    for j in range(m.start(), len(args)):
+        ch = args[j]
+        if escaped:
+            escaped = False
+            continue
+        if quote:
+            if ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+            continue
+        if ch in "\"'":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0 and j >= m.end() - 1:
+                return args[m.start():j + 1]
+    return text
+
+
 def _flow_in(args, tainted, lang):
     """Taint flow into call arguments against an explicit tainted map.
 
@@ -2232,7 +2279,7 @@ def _flow_in(args, tainted, lang):
     for pat in TAINT_SOURCES[lang]:
         m = re.search(pat, args)
         if m:
-            return None, m.group(0)
+            return None, _source_call_text(args, m)
     return None, None
 
 
@@ -2479,46 +2526,53 @@ def _formatted_sites(lines, lang):
     sq = r"'(?:[^'\\]|\\.)*'"
     qstr = f"(?:{dq}|{sq})"
     eq = r"(?<![=!<>])=(?!=)"
+    # The (?<!\w) guard on every name (issue #489) keeps the search
+    # from retrying at each position inside a long run of word
+    # characters, where \w* backtracks to the end of the line
+    # looking for `=` -- O(n^2) on a 10 KB comment/string line that
+    # happens to contain the gate literals. Same guard as
+    # ASSIGN_PATTERNS; a match can only start where an identifier
+    # starts, which is also the name group 1 should capture.
     pats = {
         "js": [
-            rf"([A-Za-z_$][\w$]*)\s*{eq}\s*`[^`]*\$\{{",
-            rf"([A-Za-z_$][\w$]*)\s*{eq}\s*(?:{qstr}|`[^`]*`)\s*\+\s*(?![\s'\"`])",
-            rf"([A-Za-z_$][\w$]*)\s*{eq}\s*[A-Za-z_$][\w$.\[\]()]*\s*\+\s*['\"`]",
+            rf"(?<![\w$])([A-Za-z_$][\w$]*)\s*{eq}\s*`[^`]*\$\{{",
+            rf"(?<![\w$])([A-Za-z_$][\w$]*)\s*{eq}\s*(?:{qstr}|`[^`]*`)\s*\+\s*(?![\s'\"`])",
+            rf"(?<![\w$])([A-Za-z_$][\w$]*)\s*{eq}\s*[A-Za-z_$][\w$.\[\]()]*\s*\+\s*['\"`]",
         ],
         "py": [
-            rf"([A-Za-z_]\w*)\s*{eq}\s*f['\"]",
-            rf"([A-Za-z_]\w*)\s*{eq}\s*{qstr}\s*%\s*(?:\(|\w)",
-            rf"([A-Za-z_]\w*)\s*{eq}\s*{qstr}\s*\.format\s*\(",
-            rf"([A-Za-z_]\w*)\s*{eq}\s*{qstr}\s*\+\s*(?![\s'\"])",
-            rf"([A-Za-z_]\w*)\s*{eq}\s*[A-Za-z_][\w.\[\]()]*\s*\+\s*['\"]",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*{eq}\s*f['\"]",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*{eq}\s*{qstr}\s*%\s*(?:\(|\w)",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*{eq}\s*{qstr}\s*\.format\s*\(",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*{eq}\s*{qstr}\s*\+\s*(?![\s'\"])",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*{eq}\s*[A-Za-z_][\w.\[\]()]*\s*\+\s*['\"]",
         ],
         "go": [
-            rf"([A-Za-z_]\w*)\s*(?::=|{eq})\s*fmt\.Sprintf\s*\(",
-            rf"([A-Za-z_]\w*)\s*(?::=|{eq})\s*(?:{dq}|`[^`]*`)\s*\+\s*(?![\s\"`])",
-            rf"([A-Za-z_]\w*)\s*(?::=|{eq})\s*[A-Za-z_][\w.\[\]()]*\s*\+\s*[\"`]",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*(?::=|{eq})\s*fmt\.Sprintf\s*\(",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*(?::=|{eq})\s*(?:{dq}|`[^`]*`)\s*\+\s*(?![\s\"`])",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*(?::=|{eq})\s*[A-Za-z_][\w.\[\]()]*\s*\+\s*[\"`]",
         ],
         "php": [
-            rf"(\$[A-Za-z_]\w*)\s*{eq}\s*\"[^\"]*\$",
-            rf"(\$[A-Za-z_]\w*)\s*{eq}\s*{qstr}\s*\.\s*(?![\s'\"])",
-            rf"(\$[A-Za-z_]\w*)\s*{eq}\s*\$[A-Za-z_]\w*(?:->\w+|\[\s*['\"]?\w+['\"]?\s*\])*\s*\.\s*['\"]",
+            rf"(?<!\w)(\$[A-Za-z_]\w*)\s*{eq}\s*\"[^\"]*\$",
+            rf"(?<!\w)(\$[A-Za-z_]\w*)\s*{eq}\s*{qstr}\s*\.\s*(?![\s'\"])",
+            rf"(?<!\w)(\$[A-Za-z_]\w*)\s*{eq}\s*\$[A-Za-z_]\w*(?:->\w+|\[\s*['\"]?\w+['\"]?\s*\])*\s*\.\s*['\"]",
         ],
         # C#: $"..." interpolation, string.Format(...), and "..." + var
         # concatenation. `var`/`string` prefixes are skipped by the
         # search, which lands on the variable name.
         "cs": [
-            rf"([A-Za-z_]\w*)\s*{eq}\s*\$\"[^\"]*\{{",
-            rf"([A-Za-z_]\w*)\s*{eq}\s*(?:string|String)\.Format\s*\(",
-            rf"([A-Za-z_]\w*)\s*{eq}\s*(?:{dq})\s*\+\s*(?![\s\"])",
-            rf"([A-Za-z_]\w*)\s*{eq}\s*[A-Za-z_][\w.\[\]()]*\s*\+\s*\"",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*{eq}\s*\$\"[^\"]*\{{",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*{eq}\s*(?:string|String)\.Format\s*\(",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*{eq}\s*(?:{dq})\s*\+\s*(?![\s\"])",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*{eq}\s*[A-Za-z_][\w.\[\]()]*\s*\+\s*\"",
         ],
         # Rust: format!(...) and string concat with + (String + &str).
         # Also "<lit>".to_string() / String::from("<lit>") + &var, where
         # the owned literal hides the concat from the plain patterns.
         "rs": [
-            rf"([A-Za-z_]\w*)\s*(?::[^=]+)?=\s*format!\s*\(",
-            rf"([A-Za-z_]\w*)\s*(?::[^=]+)?=\s*(?:{dq}|`[^`]*`)\s*\+\s*(?![\s\"`])",
-            rf"([A-Za-z_]\w*)\s*(?::[^=]+)?=\s*[A-Za-z_][\w.\[\]()]*\s*\+\s*[\"`]",
-            rf"([A-Za-z_]\w*)\s*(?::[^=]+)?=\s*(?:{dq}\s*\.\s*(?:to_string|to_owned)\s*\(\s*\)|String::from\s*\(\s*{dq}\s*\))\s*\+\s*(?![\s\"`])",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*(?::[^=]+)?=\s*format!\s*\(",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*(?::[^=]+)?=\s*(?:{dq}|`[^`]*`)\s*\+\s*(?![\s\"`])",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*(?::[^=]+)?=\s*[A-Za-z_][\w.\[\]()]*\s*\+\s*[\"`]",
+            rf"(?<!\w)([A-Za-z_]\w*)\s*(?::[^=]+)?=\s*(?:{dq}\s*\.\s*(?:to_string|to_owned)\s*\(\s*\)|String::from\s*\(\s*{dq}\s*\))\s*\+\s*(?![\s\"`])",
         ],
     }
     if lang == "rb":
@@ -5869,6 +5923,27 @@ def rule_CRY007(ctx):
                             "Raise the work factor: "
                             "BCrypt.HashPassword(pw, 12) or higher (OWASP "
                             "recommends at least 10)."))
+        elif ctx.lang == "go":
+            m = re.search(
+                r"\bbcrypt\.GenerateFromPassword\s*\(\s*[^,]+,\s*(\d+)", line)
+            if m:
+                n = int(m.group(1))
+                if n < 10:
+                    severity = "high" if n <= 4 else "medium"
+                    why = (
+                        "A bcrypt hash with a trivial cost factor is "
+                        "barely better than a fast hash — 2^4 iterations "
+                        "fall to brute force on modern hardware."
+                        if n <= 4
+                        else "A bcrypt hash with a low cost factor is cheaper "
+                        "to brute-force than the recommended minimum."
+                    )
+                    out.append(ctx.hit(
+                        "CRY007", severity,
+                        f"bcrypt cost factor {n} (below the recommended "
+                        f"minimum of 10)", i, why,
+                        "Raise the cost: bcrypt.GenerateFromPassword(pw, 12) "
+                        "or higher (OWASP recommends at least 10)."))
     return out
 
 
@@ -9750,6 +9825,12 @@ def rule_CRY005(ctx):
         "php": [r"(?i)['\"][a-z0-9-]*-ecb['\"]",
                 r"(?i)openssl_encrypt\s*\([^)]*['\"][^'\"]*ecb['\"]",
                 r"(?i)\$iv\s*=\s*str_repeat\s*\("],
+        # .NET: CipherMode.ECB is explicit; `new byte[n]` as an IV is an
+        # all-zero IV, which defeats CBC the same way a hardcoded one does.
+        # AES-GCM (AesGcm) and CBC with a random IV match none of these.
+        "cs": [r"CipherMode\.ECB\b",
+               r"(?i)\.IV\s*=\s*new\s+byte\s*\[\s*\d*\s*\]",
+               r"(?i)\.IV\s*=\s*new\s+byte\s*\[\s*\]\s*\{"],
     }
     return regex_rule(
         ctx, "CRY005", "medium", "ECB mode or zero/static IV", pats,
@@ -11964,6 +12045,106 @@ def rule_SEC006(ctx):
         exclude=exclude)
 
 
+# Query-string parameter names that carry a credential. A URL such as
+# https://api.example.com/data?api_key=<value> puts the credential in
+# server access logs, browser history, Referer headers and shared links
+# (CWE-598). The name set is _LOG_SENSITIVE plus the SEC001 key/token
+# variants, anchored to a `?`/`&` and a `=` so `?page=` / `?q=` stay
+# silent.
+_SEC007_PARAM = re.compile(  # loophalt: skip=SEC005
+    r"(?i)[?&](password|passwd|pwd|token|secret|api[_-]?key|apikey|"
+    r"api[_-]?secret|auth[_-]?token|access[_-]?token|secret[_-]?key|"
+    r"client[_-]?secret|authorization|credential|private[_-]?key)=")
+
+# Outbound HTTP client calls (the SSRF001 sink shapes, py + js only
+# for the first version — go/php/cs/rb/rs are follow-ups, issue #571).
+# The legacy `request(` shape is left out: its SSRF001 pattern only
+# matches when the URL literal starts with http, which the param
+# check below does not need.
+_SEC007_SINKS = {
+    "py": [r"requests\.(get|post|put|delete|request)\s*\(",
+           r"httpx\.(get|post|put|delete|request|stream)\s*\(",
+           r"urllib\.request\.urlopen\s*\("],
+    "js": [r"(?<![\w.])fetch\s*\(",
+           r"axios\.(get|post|request)\s*\(",
+           r"(?<![\w.])https?\.(get|request)\s*\("],
+}
+
+
+def _sec007_url_expr(lines, sink_lineno, sink_prefix, url_arg):
+    """URL expression behind a client call's first argument.
+
+    A literal / concatenated / interpolated URL is returned as-is. A
+    bare variable is resolved to its most recent assignment before the
+    sink line (the sink line's own prefix is checked first, so
+    `url = "..."; requests.get(url)` on one line works), so a URL
+    built in a variable is still caught. Returns None when the
+    argument is not a resolvable URL expression. The backward search
+    is capped at 50 lines: the URL is virtually always built just
+    above the call, and an unbounded scan would be quadratic on
+    files full of client calls.
+    """
+    expr = url_arg.strip()
+    if not expr:
+        return None
+    if _SEC007_PARAM.search(expr):
+        return expr
+    m = re.fullmatch(r"[A-Za-z_$][\w$.]*", expr)
+    if not m:
+        return None
+    var = m.group(0)
+    assign = re.compile(
+        r"(?:^|[;{])\s*(?:const\s+|let\s+|var\s+)?"
+        + re.escape(var) + r"\s*\+?=(?!=)\s*(.+)$")
+    candidates = [sink_prefix]
+    candidates.extend(reversed(lines[max(0, sink_lineno - 51):
+                                     sink_lineno - 1]))
+    for line in candidates:
+        am = assign.search(line)
+        if am:
+            return am.group(1)
+    return None
+
+
+def rule_SEC007(ctx):
+    """Credential sent in a URL query string (fixes #571)."""
+    if ctx.lang not in _SEC007_SINKS:
+        return []
+    out = []
+    for i, line in enumerate(ctx.lines, 1):
+        for pat in _SEC007_SINKS[ctx.lang]:
+            m = re.search(pat, line)
+            if not m:
+                continue
+            fname = re.sub(r"\s*\($", "", m.group(0))
+            args = call_args(line, re.escape(fname), lang=ctx.lang)
+            if args is None:
+                continue
+            parts = _split_top_level_args(args)
+            if not parts:
+                continue
+            url_expr = _sec007_url_expr(
+                ctx.lines, i, line[:m.start()], parts[0])
+            if url_expr is None:
+                continue
+            pm = _SEC007_PARAM.search(url_expr)
+            if not pm:
+                continue
+            taint_var, taint_src = ctx.flow(args, i)
+            out.append(ctx.hit(
+                "SEC007", "medium",
+                f"Credential in URL query string (?{pm.group(1)}=)", i,
+                "URLs are copied into server access logs, browser "
+                "history, Referer headers and shared links — a "
+                "credential in the query string is exposed to anyone "
+                "who can read those.",
+                "Move the credential out of the URL: send it in an "
+                "Authorization header (or a POST body) instead.",
+                taint=_taint_note(taint_var, taint_src, fname + "()")))
+            break
+    return out
+
+
 def rule_PERM001(ctx):
     """World-writable file permissions (0777 / 0666)."""
     pats = {
@@ -12972,7 +13153,7 @@ def rule_EXTRACT001(ctx):
 
 
 # ---------------------------------------------------------------------------
-# Rule registry — 116 rules
+# Rule registry — 117 rules
 
 # ---------------------------------------------------------------------------
 
@@ -13010,7 +13191,7 @@ RULES = [
     ("CRY001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY001),
     ("CRY002", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY002),
     ("CRY006", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY006),
-    ("CRY007", ("js", "py", "cs", "php"), rule_CRY007),
+    ("CRY007", ("js", "py", "cs", "php", "go"), rule_CRY007),
     ("CRY003", ("js", "py", "go", "php", "cs"), rule_CRY003),
     ("CRY004", ("js", "py", "go", "php"), rule_CRY004),
     ("EVAL001", ("js", "py", "go", "php"), rule_EVAL001),
@@ -13040,7 +13221,7 @@ RULES = [
     ("REDOS002", ("js", "py", "go", "php", "rb"), rule_REDOS002),
     ("JWT002", ("js", "py", "php", "go", "rb"), rule_JWT002),
     ("TLS002", ("js", "py", "go", "php", "rb"), rule_TLS002),
-    ("CRY005", ("js", "py", "php", "go"), rule_CRY005),
+    ("CRY005", ("js", "py", "php", "go", "cs"), rule_CRY005),
     ("LOG001", ("js", "py", "go", "php", "rb"), rule_LOG001),
     ("LDAP001", ("js", "py", "php", "rb"), rule_LDAP001),
     ("HDR001", ("js", "py", "go", "php", "cs"), rule_HDR001),
@@ -13065,6 +13246,7 @@ RULES = [
     ("MASS001", ("rb",), rule_MASS001),
     ("DISP001", ("rb", "php"), rule_DISP001),
     ("SEC006", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_SEC006),
+    ("SEC007", ("py", "js"), rule_SEC007),
     ("PERM001", ("js", "py", "go", "php", "rb", "rs"), rule_PERM001),
     ("BIND001", ("js", "py", "go", "php", "rb", "rs"), rule_BIND001),
     ("SSH001", ("js", "py", "go", "php", "rb"), rule_SSH001),
@@ -13114,6 +13296,7 @@ RULE_CWE = {
     # Secrets / hardcoded credentials (CWE-798); private keys (CWE-321).
     "SEC001": "CWE-798", "SEC002": "CWE-798", "SEC003": "CWE-321",
     "SEC004": "CWE-798", "SEC005": "CWE-798", "SEC006": "CWE-798",
+    "SEC007": "CWE-598",
     # World-writable permissions (CWE-732); all-interfaces bind
     # (CWE-200); SSH host-key verification off (CWE-295); HTTP call
     # with no timeout (CWE-400); swallowed exception (CWE-703).
@@ -13258,6 +13441,7 @@ _CWE_NAMES = {
     "CWE-489": "Active Debug Code",
     "CWE-502": "Deserialization of Untrusted Data",
     "CWE-532": "Insertion of Sensitive Information into Log File",
+    "CWE-598": "Use of GET Request Method With Sensitive Query Strings",
     "CWE-601": "URL Redirection to Untrusted Site ('Open Redirect')",
     "CWE-611": "Improper Restriction of XML External Entity Reference",
     "CWE-614": "Sensitive Cookie in HTTPS Session Without 'Secure' "
@@ -13549,6 +13733,7 @@ CATALOGUE_TEXT = {
     "CMD004": {"title": "Command injection via a PHP shell function"},
     "CMD006": {"title": "Shell invocation via a C# process API"},
     "CRY007": {"title": "Weak bcrypt/argon2 cost factor"},
+    "SEC007": {"title": "Credential in URL query string"},
     "EVAL001": {
         "title": "eval()/exec() with dynamic input",
         "why": "Evaluating attacker-controlled strings runs them as code in "
@@ -13579,7 +13764,7 @@ def _load_all_rule_meta():
     order. The rule functions stay the single source of truth — the
     literals are re-read from this file's AST — but the file is parsed
     a single time and the result cached, so emitting SARIF (which needs
-    all 116 rules, fired or not) stays fast. Returns {} when the file
+    all 117 rules, fired or not) stays fast. Returns {} when the file
     cannot be read.
     """
     global _ALL_RULE_META
@@ -13781,6 +13966,25 @@ def _suppressed(line, rule_id):
     if not ids:
         return True  # free-text reason only ("ignore, because ...")
     return rule_id.upper() in ids
+
+
+def _above_line_suppressed(line, rule_id):
+    """True when the line is a comment-only line carrying a loophalt
+    skip/ignore comment that covers this rule (issue #578).
+
+    The above-line (disable-next-line) form only counts on a line
+    that holds no code: everything before the marker must be
+    whitespace and/or comment syntax (#, //, /*, *, <!--, --). A
+    trailing suppression on a code line silences that line only --
+    without this check it leaked onto the next line's findings,
+    silently hiding real findings on consecutive lines."""
+    m = _SKIP_RE.search(line)
+    if not m:
+        return False
+    prefix = line[:m.start()].strip()
+    if prefix.strip("#/* \t-<>!"):
+        return False
+    return _suppressed(line, rule_id)
 
 
 # ---------------------------------------------------------------------------
@@ -14304,10 +14508,14 @@ def scan_lines(path, lang, lines, config=None):
     # (eslint disable-next-line style, issue #144). The two forms stack
     # (either one suppresses), and a comment above a non-finding line
     # only reaches the next line, so it never leaks two lines down.
+    # The above-line form only counts on a comment-only line (issue
+    # #578): a trailing suppression on a code line silences that line
+    # alone and must not leak onto the next line's findings.
     findings = [f for f in findings
                 if not _suppressed(lines[f.line - 1], f.rule_id)
                 and not (f.line > 1
-                         and _suppressed(lines[f.line - 2], f.rule_id))]
+                         and _above_line_suppressed(lines[f.line - 2],
+                                                    f.rule_id))]
     findings.sort(key=lambda f: (SEV_ORDER[f.severity], f.path, f.line))
     return findings
 
@@ -14888,7 +15096,7 @@ def print_annotations(findings, min_sev="medium"):
 # ---------------------------------------------------------------------------
 
 def write_json(findings, out_path, ignored=0, cached=0, skipped=0,
-               rule_errors=0, files_scanned=0):
+               rule_errors=0, files_scanned=0, baseline_hidden=0):
     """Write findings and scan counters, including summary.files_scanned.
 
     files_scanned is the scanner's admitted-file count: it excludes
@@ -14911,6 +15119,7 @@ def write_json(findings, out_path, ignored=0, cached=0, skipped=0,
     data["summary"]["skipped"] = skipped
     data["summary"]["rule_errors"] = rule_errors
     data["summary"]["files_scanned"] = files_scanned
+    data["summary"]["baseline_hidden"] = baseline_hidden
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     return out_path
@@ -16367,6 +16576,7 @@ def main(argv=None):
         print(f"Baseline written: {args.write_baseline} "
               f"({len(findings)} findings recorded)")
         return 0
+    baseline_hidden = 0
     if args.baseline:
         try:
             known = load_baseline(args.baseline)
@@ -16380,13 +16590,17 @@ def main(argv=None):
             print(f"loophalt: cannot read baseline: {exc}",
                   file=sys.stderr)
             return 2
+        before = len(findings)
         findings = [f for f in findings
                     if not _baseline_covers(f, known, baseline_root)]
+        baseline_hidden = before - len(findings)
 
     if args.format == "annotations" or args.annotations:
         print_annotations(findings, args.severity)
     else:
         print_report(findings, color, args.severity)
+    if baseline_hidden:
+        print(color.dim(f"{baseline_hidden} finding(s) hidden by baseline"))
     if ignored:
         print(color.dim(f"{ignored} file(s) skipped by .loophaltignore"))
     if skipped:
@@ -16401,7 +16615,8 @@ def main(argv=None):
                 lambda: write_json(findings, args.json_out, ignored,
                                    cached=cached, skipped=skipped,
                                    rule_errors=len(_rule_errors),
-                                   files_scanned=stats.get("scanned", 0)),
+                                   files_scanned=stats.get("scanned", 0),
+                                   baseline_hidden=baseline_hidden),
                 args.json_out, "JSON report"):
             return 2
     if args.sarif_out:

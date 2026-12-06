@@ -18,7 +18,7 @@ This project is tested with BrowserStack.
 **Loophalt** is a zero-dependency static security scanner that finds the holes
 in your code — hardcoded secrets, SQL injection, XSS, command injection, weak
 crypto and more — across **JavaScript/TypeScript, Python, Go, PHP, Ruby, Rust, C#
-and Dockerfiles, plus Terraform and Kubernetes manifests**. 116 rules, taint tracking, SARIF output — one Python file, no dependencies, no network calls.
+and Dockerfiles, plus Terraform and Kubernetes manifests**. 117 rules, taint tracking, SARIF output — one Python file, no dependencies, no network calls.
 It also explains *why* each finding matters, suggests a fix, and can print
 mechanical fix suggestions as diffs without ever touching your files.
 
@@ -242,6 +242,7 @@ Options (all optional):
 | `max-size` | `1024` | Skip files larger than this many kilobytes (`--max-size`); `0` disables the size cap |
 | `cache` | — | Opt-in incremental cache file (`--cache`): repeat scans reuse findings for unchanged files |
 | `diff` | — | Only report findings on lines changed vs the given git ref (`--diff`, e.g. `origin/main`) — for PR-scoped scans |
+| `history` | `false` | Scan every commit's tree for secrets that were removed later (`--history`), instead of the working tree. Cannot be combined with `diff` |
 | `write-baseline` | — | Scan, write all findings to this baseline file and exit 0 (`--write-baseline`) |
 | `html` | — | Also write a self-contained HTML report (`--html`) |
 | `junit` | — | Also write a JUnit XML report (`--junit`, for CI dashboards) |
@@ -414,7 +415,7 @@ Loophalt found 3 issue(s): 1 critical, 2 high, 0 medium
   (no shell). Never concatenate input into a command string.
 ```
 
-## Rules (116)
+## Rules (117)
 The catalogue is also available as JSON — the same fields
 `scan --explain` shows — so docs and tooling need not maintain the
 list by hand:
@@ -434,6 +435,7 @@ That writes one object per rule with `id`, `languages`, `severity`,
 | <a name="rule-sec004"></a>SEC004 | high | AWS access key ID (`AKIA…`) |
 | <a name="rule-sec005"></a>SEC005 | medium | High-entropy secret-like string (Shannon entropy) |
 | <a name="rule-sec006"></a>SEC006 | critical | Credential in a known provider token format (GitHub `ghp_`/`github_pat_`, GitLab `glpat-`, Stripe `sk_live_`, Slack `xox*`, Google `AIza`, database URIs with embedded passwords) — documentation placeholders stay silent |
+| <a name="rule-sec007"></a>SEC007 | medium | Credential in a URL query string (`?api_key=` / `?token=` / `?password=` passed to `requests.*` / `httpx.*` / `fetch` / `axios`) — header and POST-body credentials stay silent |
 | <a name="rule-sqli001"></a>SQLI001 | high | SQL string building — JS/TS (`"…"+`, template literals) |
 | <a name="rule-sqli002"></a>SQLI002 | high | SQL string building — Python (f-strings, `%`, `.format`); also Django `.raw()`/`.extra()` and SQLAlchemy `text()` |
 | <a name="rule-sqli003"></a>SQLI003 | high | SQL string building — Go (`fmt.Sprintf`, concat) |
@@ -653,7 +655,9 @@ The same id-list semantics apply (`skip=`, `ignore`, bare form), and the
 two forms stack: a finding is silenced when either its own line or the
 line above carries a covering comment. An above-line comment reaches only
 the next line — a suppression above a non-finding line never leaks onto
-findings two lines down.
+findings two lines down. Note the above-line form needs a comment-only
+line: a trailing suppression on a code line silences that line alone and
+does not carry over to the next line.
 
 ## Configuration
 
