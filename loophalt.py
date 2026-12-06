@@ -116,10 +116,16 @@ VERSION = "1.4.0"
 # bcrypt.GenerateFromPassword() calls with a low cost are now reported.
 # v32: CRY005 now checks C# files (issue #566), so previously silent ECB-mode
 # and all-zero-IV uses are now reported.
-# v33: Python taint now respects function scope (issue #389), so a
+# v33: LDAP001 now checks C# files (issue #569), so previously silent
+# DirectorySearcher.Filter assignments are now reported and caches
+# need rescanning.
+# v34: CORS002 now checks Ruby files, so previous caches need rescanning.
+# v35: HDR001 now checks Rust files (issue #598), so previously silent
+# axum/actix servers are now reported and caches need rescanning.
+# v36: Python taint now respects function scope (issue #389), so a
 # same-named local no longer taints the module-level variable and
 # caches need rescanning.
-CACHE_VERSION = 33
+CACHE_VERSION = 36
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -9987,9 +9993,100 @@ def _ldap001_rb(ctx, gated):
     return out
 
 
+# C# (System.DirectoryServices): a `.Filter =` assignment only counts
+# when the file actually uses DirectoryServices — .Filter exists on
+# other types too (same gate shape as the js/py _LDAP_GATE).
+_LDAP_CS_GATE = re.compile(
+    r"System\.DirectoryServices|DirectorySearcher|DirectoryEntry")
+
+
+def _ldap001_cs_dynamic(ctx, value, i):
+    """(taint_var, taint_src) when a C# filter value is built from input,
+    else None.
+
+    A tainted variable, a `$"..."` interpolation, a concatenation or
+    a String.Format / string.Format call counts as dynamic; a static
+    literal or an untainted variable / constant stays silent.
+    """
+    if is_single_string_literal(value):
+        return None  # static filter: safe
+    taint_var, taint_src = ctx.flow(value, i)
+    dynamic = (taint_var or taint_src
+               or _cs_interp_present(value)
+               or re.search(r'"\s*\+\s*|\+\\s*"', value)
+               or "String.Format(" in value
+               or "string.Format(" in value
+               or value in ctx.formatted_at(i))
+    if not dynamic:
+        return None  # untainted variable / constant: not provably input
+    return taint_var, taint_src
+
+
+def _ldap001_cs(ctx):
+    """C# branch: DirectorySearcher.Filter built from user input."""
+    out = []
+    if not _gated_search(_LDAP_CS_GATE, "\n".join(ctx.lines)):
+        return out
+    for i, line in enumerate(ctx.lines, 1):
+        code = _code_line(line, "cs")
+        m = _assign_match(code, r"\.Filter\s*=\s*(.+?);?\s*$", "cs")
+        if m:
+            value = m.group(1).strip()
+            flow = _ldap001_cs_dynamic(ctx, value, i)
+            if flow is not None:
+                taint_var, taint_src = flow
+                out.append(ctx.hit(
+                    "LDAP001", "high",
+                    "LDAP injection via unescaped input",
+                    i,
+                    "Building LDAP filters from raw input lets "
+                    "attackers inject wildcards and boolean clauses "
+                    "((|(uid=*))) to enumerate the directory or bypass "
+                    "authentication.",
+                    "Escape filter values per RFC 4515 (* ( ) \\ NUL -> "
+                    "\\2a \\28 \\29 \\5c \\00); .NET ships no built-in "
+                    "LDAP filter escaper, so escape by hand or use a "
+                    "library helper — never concat raw input into a "
+                    "filter.",
+                    taint=_taint_note(taint_var, taint_src,
+                                     "DirectorySearcher")))
+                continue
+        # System.DirectoryServices.Protocols: the filter is the 2nd
+        # argument of new SearchRequest(dn, filter, scope, attrs).
+        # The gate already covers this namespace (it contains
+        # "System.DirectoryServices"), so no second gate is needed.
+        args = call_args(code, r"new\s+SearchRequest")
+        if args is None:
+            continue
+        parts = _split_top_level_args(args)
+        if len(parts) < 2:
+            continue
+        value = parts[1].strip()
+        flow = _ldap001_cs_dynamic(ctx, value, i)
+        if flow is not None:
+            taint_var, taint_src = flow
+            out.append(ctx.hit(
+                "LDAP001", "high",
+                "LDAP injection via unescaped input",
+                i,
+                "Building LDAP filters from raw input lets attackers "
+                "inject wildcards and boolean clauses ((|(uid=*))) to "
+                "enumerate the directory or bypass authentication.",
+                "Escape filter values per RFC 4515 (* ( ) \\ NUL -> "
+                "\\2a \\28 \\29 \\5c \\00); .NET ships no built-in "
+                "LDAP filter escaper, so escape by hand or use a "
+                "library helper — never concat raw input into a "
+                "filter.",
+                taint=_taint_note(taint_var, taint_src,
+                                 "SearchRequest")))
+    return out
+
+
 def rule_LDAP001(ctx):
     """LDAP filter/DN built from unescaped user input."""
     out = []
+    if ctx.lang == "cs":
+        return _ldap001_cs(ctx)
     sink = _LDAP_SINKS.get(ctx.lang)
     if not sink:
         return out
@@ -10246,6 +10343,85 @@ _HDR_MARKERS = re.compile(
     r"(?<![A-Za-z0-9_])secure\.New\s*\()")
 
 
+# A Rust server being started: axum (axum::serve, 0.6 axum::Server,
+# axum-server) or actix-web (HttpServer::new). A Router with routes but
+# no server start is a routes module, not a served app.
+_HDR_RS_AXUM = re.compile(
+    r"\baxum\s*::\s*serve\s*\(|"
+    r"\baxum\s*::\s*Server\s*::\s*(?:bind|from_tcp)\s*\(|"
+    r"\baxum_server\s*::\s*(?:bind\w*|from_tcp\w*)\s*\(")
+_HDR_RS_ACTIX = re.compile(r"\bHttpServer\s*::\s*new\s*\(")
+# Header protection the shared marker regex cannot see: the middleware
+# types, and the http crate's constants (underscores, not hyphens).
+_HDR_RS_MARKERS = re.compile(
+    r"SetResponseHeader|\bDefaultHeaders\b|(?i:security_?headers)|"
+    r"\b(?:CONTENT_SECURITY_POLICY|X_FRAME_OPTIONS|"
+    r"X_CONTENT_TYPE_OPTIONS|STRICT_TRANSPORT_SECURITY)\b")
+
+
+def _rs_mask_strings_and_comments(text):
+    """Replace Rust comments, strings and char literals with spaces,
+    preserving offsets. Block comments nest; strings may span lines;
+    a lifetime apostrophe is not a literal."""
+    masked = list(text)
+    i, n = 0, len(text)
+
+    def blank(start, end):
+        for pos in range(start, end):
+            if text[pos] not in "\r\n":
+                masked[pos] = " "
+
+    while i < n:
+        start = i
+        raw = None
+        if text[i] in "rb" and (i == 0 or not (text[i - 1].isalnum()
+                                              or text[i - 1] == "_")):
+            raw = re.compile(r'b?r(#*)"').match(text, i)
+        if text.startswith("//", i):
+            newline = text.find("\n", i + 2)
+            i = n if newline < 0 else newline
+        elif text.startswith("/*", i):
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if text.startswith("/*", i):
+                    depth, i = depth + 1, i + 2
+                elif text.startswith("*/", i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+        elif raw:
+            closer = '"' + raw.group(1)
+            close = text.find(closer, raw.end())
+            i = n if close < 0 else close + len(closer)
+        elif text[i] == '"' or (text[i] == "'" and _rs_char_literal(text, i)):
+            quote = text[i]
+            i += 1
+            while i < n and text[i] != quote:
+                i += 2 if text[i] == "\\" else 1
+            i = min(i + 1, n)
+        else:
+            i += 1
+            continue
+        blank(start, i)
+    return "".join(masked)
+
+
+def _rs_blank_test_modules(code):
+    """Masked Rust code with #[cfg(test)] module bodies blanked, so a
+    throwaway server started by a unit test is not read as the app."""
+    out = list(code)
+    for m in re.finditer(
+            r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:#\[[^\]]*\]\s*)*"
+            r"(?:pub\s+)?mod\s+\w+\s*\{", code):
+        depth, i = 1, m.end()
+        while i < len(code) and depth:
+            depth += {"{": 1, "}": -1}.get(code[i], 0)
+            if code[i] != "\n":
+                out[i] = " "
+            i += 1
+    return "".join(out)
+
+
 def rule_HDR001(ctx):
     """Web app with no security-header protection anywhere in the file."""
     text = "\n".join(ctx.lines)
@@ -10393,6 +10569,40 @@ def rule_HDR001(ctx):
                     "X-Frame-Options and X-Content-Type-Options — or "
                     "use the NWebsec.AspNetCore.Middleware package."))
                 break
+    elif ctx.lang == "rs":
+        # axum and actix-web set none of the baseline headers by
+        # default either: a file that starts a server with no header
+        # protection anywhere fires once, at the server setup line
+        # (issue #598). SetResponseHeader(Layer), actix DefaultHeaders,
+        # or the http crate's baseline header constants count as
+        # protection on top of the shared marker regex. Server starts
+        # are matched in code only, outside #[cfg(test)] modules.
+        if not (_HDR_RS_AXUM.search(text) or _HDR_RS_ACTIX.search(text)):
+            return out
+        code = _rs_mask_strings_and_comments(text)
+        if _HDR_RS_MARKERS.search(code):
+            return out
+        served = _rs_blank_test_modules(code)
+        hit = _HDR_RS_AXUM.search(served)
+        framework = "axum"
+        if hit is None and re.search(r"\bactix_web\b", code):
+            hit = _HDR_RS_ACTIX.search(served)
+            framework = "actix-web"
+        if hit is not None:
+            out.append(ctx.hit(
+                "HDR001", "medium",
+                "No security headers configured (%s)" % framework,
+                served.count("\n", 0, hit.start()) + 1,
+                "No Content-Security-Policy / X-Frame-Options / "
+                "X-Content-Type-Options / HSTS headers (or a headers "
+                "middleware) anywhere in the file — the Rust service "
+                "misses the baseline browser protections against "
+                "clickjacking and MIME sniffing. axum and actix-web "
+                "set none of these by default. (Heuristic.)",
+                "Add middleware setting CSP, X-Frame-Options, "
+                "X-Content-Type-Options and HSTS — tower-http's "
+                "SetResponseHeaderLayer for axum, or "
+                "middleware::DefaultHeaders for actix-web."))
     return out
 
 
@@ -11013,6 +11223,9 @@ _CORS_REFLECT = {
           r"\.Header\.Get\(\"Origin\"\)",
     "php": r"Access-Control-Allow-Origin[^;\n]*"
            r"\$_SERVER\[['\"]HTTP_ORIGIN['\"]\]",
+    "rb": r"Access-Control-Allow-Origin['\"]?\s*\]?\s*[,=:]\s*[^;\n]*"
+          r"(request\.headers\[['\"]Origin['\"]\]|"
+          r"(?:request\.)?env\[['\"]HTTP_ORIGIN['\"]\])",
 }
 
 _CORS_CRED = {
@@ -11021,6 +11234,8 @@ _CORS_CRED = {
           r"True|CORS_ALLOW_CREDENTIALS\s*=\s*True)",
     "go": r"AllowCredentials\s*:\s*true",
     "php": r"(?i)Access-Control-Allow-Credentials['\"]?\s*:\s*true",
+    "rb": r"(?i)(Access-Control-Allow-Credentials['\"]?\s*\]?\s*=\s*"
+          r"['\"]true['\"]|credentials\s*:\s*true)",
 }
 
 _CORS_WILD = {
@@ -11031,6 +11246,8 @@ _CORS_WILD = {
     "go": r"(AllowedOrigins\s*:\s*\[\]string\{\s*\"\*\"|"
           r"Access-Control-Allow-Origin[\"']?\s*[:=]\s*[\"']\*)",
     "php": r"Access-Control-Allow-Origin:\s*\*",
+    "rb": r"(Access-Control-Allow-Origin['\"]?\s*\]?\s*[,=:]\s*['\"]\*['\"]|"
+          r"origins\s+['\"]\*['\"])",
 }
 
 _CORS002_WHY = ("Reflecting any Origin — or combining credentials with "
@@ -13223,8 +13440,8 @@ RULES = [
     ("TLS002", ("js", "py", "go", "php", "rb"), rule_TLS002),
     ("CRY005", ("js", "py", "php", "go", "cs"), rule_CRY005),
     ("LOG001", ("js", "py", "go", "php", "rb"), rule_LOG001),
-    ("LDAP001", ("js", "py", "php", "rb"), rule_LDAP001),
-    ("HDR001", ("js", "py", "go", "php", "cs"), rule_HDR001),
+    ("LDAP001", ("js", "py", "php", "rb", "cs"), rule_LDAP001),
+    ("HDR001", ("js", "py", "go", "php", "cs", "rs"), rule_HDR001),
     ("SSTI001", ("js", "py", "go", "php", "rb"), rule_SSTI001),
     ("COOKIE001", ("js", "py", "php"), rule_COOKIE001),
     ("RAND004", ("php",), rule_RAND004),
@@ -13232,7 +13449,7 @@ RULES = [
     ("TLS003", ("js", "py", "php", "rb"), rule_TLS003),
     ("TLS004", ("go",), rule_TLS004),
     ("TLS005", ("cs",), rule_TLS005),
-    ("CORS002", ("js", "py", "go", "php"), rule_CORS002),
+    ("CORS002", ("js", "py", "go", "php", "rb"), rule_CORS002),
     ("CRLF001", ("js", "py", "php", "rb"), rule_CRLF001),
     ("CRLF002", ("php",), rule_CRLF002),
     ("CMP001", ("js", "py", "go", "php"), rule_CMP001),

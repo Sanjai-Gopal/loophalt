@@ -6,12 +6,34 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **HDR001 ported to Rust (fixes #598)** — an axum (`axum::serve`,
+  `axum::Server`, `axum_server`) or actix-web (`HttpServer::new`)
+  server with no security-header protection anywhere in the file now
+  fires HDR001 (medium) once, at the server setup line.
+  `SetResponseHeader(Layer)`, actix `DefaultHeaders`, or a baseline
+  header name or constant silences it, as do routes-only files and
+  servers inside `#[cfg(test)]` modules. Rust fixtures extended and
+  covered by selftest; `scan --rules` lists HDR001 with `rs`;
+  `CACHE_VERSION` 35.
+
 - **CSRF001 ported to PHP (fixes #165)** — a `$_POST` handler (or a
   `REQUEST_METHOD === "POST"` check) with no CSRF token check anywhere
   in the file now fires CSRF001 (medium), mirroring the Flask branch.
   Files guarded by `csrf_token`, `hash_equals` with a session token,
   `VerifyCsrfToken` or Laravel `@csrf` stay silent. `scan --rules`
   now lists CSRF001 with `php`; `CACHE_VERSION` 30.
+- **LDAP001 ported to C# (fixes #569)** — `DirectorySearcher.Filter`
+  built from user input — a tainted variable, `$"..."` interpolation,
+  concatenation, or `String.Format` — now fires LDAP001 (high,
+  CWE-90), as does the filter argument of
+  `new SearchRequest(dn, filter, ...)` from
+  `System.DirectoryServices.Protocols`. A static filter stays silent,
+  as does a `.Filter =` assignment in a file with no DirectoryServices
+  usage and a sink named only in a comment or a string. The fix text
+  spells out the RFC 4515 escapes (`* ( ) \ NUL` → `\2a \28 \29 \5c
+  \00`); .NET ships no built-in LDAP filter escaper. C# fixtures
+  extended and covered by selftest; `scan --rules` lists LDAP001
+  with `cs`; `CACHE_VERSION` 33.
 
 - **HDR001 ported to C# (fixes #467)** — a minimal-API ASP.NET Core
   app (`WebApplication.CreateBuilder` / `Create` / `new
@@ -45,6 +67,16 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   non-upload params. Ruby fixtures extended and covered by
   selftest; `scan --rules` lists UPL001 with `rb`;
   `CACHE_VERSION` 24.
+
+- **CORS002 ported to Ruby (fixes #283)** — `headers['Access-Control-Allow-Origin']`
+  set from `request.headers['Origin']` (or `env['HTTP_ORIGIN']`) now
+  fires CORS002 (high) for a reflected Origin, and a rack-cors block
+  with `origins '*'` combined with `credentials: true` fires CORS002
+  for credentials with a wildcard origin. An explicit origin (or an
+  explicit origin list with credentials) stays silent. Ruby fixtures
+  extended and covered by selftest; `scan --rules` lists CORS002
+  with `rb`; `CACHE_VERSION` 34.
+
 - **CRY007 (fixes #484)** — flags an explicitly low bcrypt/argon2
   cost factor: `bcrypt.gensalt(rounds=N)` / `bcrypt.hash(pw, N)` /
   `BCrypt.HashPassword(pw, N)` with N < 10 (high at N <= 4, medium
