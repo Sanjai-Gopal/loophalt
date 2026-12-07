@@ -407,6 +407,16 @@ fn load_user_library(path: &str, user: &str) {
     built.push_str(user);
     let _l5 = unsafe { libloading::Library::new(&built).unwrap() }; // LIB002 (push_str build)
     let _ = (_l1, _l2, _l3, _l4, _l5);
+// Weak ciphers: DES / 3DES / RC4 (issue #696).
+use des::Des; // CRY003
+use rc4::Rc4; // CRY003
+
+fn weak_ciphers(key: &[u8]) {
+    let _des = Des::new(key.into()); // CRY003
+    let _tdes = des::TdesEde3::new(key.into()); // CRY003
+    let _tdes2 = TdesEde2::new(key.into()); // CRY003
+    let mut _rc4 = Rc4::new(key.into()); // CRY003
+}
 }
 
 // Issue #930: DBG001 ported to Rust — std's dbg! macro prints the

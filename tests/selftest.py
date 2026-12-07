@@ -383,7 +383,7 @@ EXPECTED = {
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
                    "PATH001", "PATH002", "REDOS001", "PERM001", "BIND001", "HDR001", "CORS001", "CORS002", "JWT002", "COOKIE001", "JWT001", "NOSQL001", "SSRF001", "TIMEOUT001", "CRY007", "CRY004",
-                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001", "LIB002", "DBG001"},
+                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001", "LIB002", "DBG001", "CRY003"},
     "Dockerfile_vuln": {"DOCK001", "DOCK002", "DOCK003", "DOCK004", "DOCK005",
                         "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006"},
     "vue_vuln.vue": {"EVAL001"},
@@ -446,7 +446,7 @@ PINNED_MATRIX = {
     ("CRY001", "py"), ("CRY001", "rb"), ("CRY001", "rs"), ("CRY002", "cs"),
     ("CRY002", "go"), ("CRY002", "js"), ("CRY002", "php"), ("CRY002", "py"),
     ("CRY002", "rb"), ("CRY002", "rs"), ("CRY003", "cs"), ("CRY003", "go"),
-    ("CRY003", "js"), ("CRY003", "php"), ("CRY003", "py"), ("CRY004", "go"),
+    ("CRY003", "js"), ("CRY003", "php"), ("CRY003", "py"), ("CRY003", "rs"), ("CRY004", "go"),
     ("CRY004", "cs"), ("CRY004", "js"), ("CRY004", "php"), ("CRY004", "py"), ("CRY004", "rb"),
     ("CRY004", "rs"),
     ("CRY005", "cs"), ("CRY005", "go"),
@@ -8190,6 +8190,56 @@ class TestFixtures(unittest.TestCase):
             finally:
                 os.unlink(path)
 
+    def test_cry003_rust_des_rc4(self):
+        """CRY003 (fixes #696): the Rust port flags des / rc4 crate
+        ciphers — Des::new, TdesEde2/TdesEde3 and Rc4::new, including
+        their `use` lines — while AES and ChaCha20 stay silent."""
+        sys.path.insert(0, ROOT)
+        import loophalt
+        src = ("use des::Des;\n"                                  # 1 CRY003
+               "use rc4::Rc4;\n"                                  # 2 CRY003
+               "use aes::Aes128;\n"                                # 3
+               "fn f(key: &[u8]) {\n"                             # 4
+               "    let _des = Des::new(key.into());\n"           # 5 CRY003
+               "    let _tdes = des::TdesEde3::new(key.into());\n" # 6 CRY003
+               "    let _tdes2 = TdesEde2::new(key.into());\n"     # 7 CRY003
+               "    let mut _rc4 = Rc4::new(key.into());\n"       # 8 CRY003
+               "    let _rc4b = rc4::Rc4::new(key.into());\n"     # 9 CRY003
+               "    let _aes = Aes128::new(key.into());\n"        # 10
+               "    let _chacha = chacha20::ChaCha20Poly1305::new(key.into());\n"  # 11
+               "}\n")
+        with tempfile.NamedTemporaryFile(
+                suffix=".rs", mode="w", delete=False) as tmp:
+            tmp.write(src)
+            path = tmp.name
+        try:
+            findings = loophalt.scan_file(path)
+            got = {(f.rule_id, f.line, f.severity) for f in findings
+                   if f.rule_id == "CRY003"}
+            self.assertEqual(
+                got,
+                {("CRY003", 1, "medium"), ("CRY003", 2, "medium"),
+                 ("CRY003", 5, "medium"), ("CRY003", 6, "medium"),
+                 ("CRY003", 7, "medium"), ("CRY003", 8, "medium"),
+                 ("CRY003", 9, "medium")},
+                f"CRY003 Rust mismatch (got {sorted(got)})")
+        finally:
+            os.unlink(path)
+        # Fixture lines marked CRY003 must fire on their own line.
+        _code, findings = scan(os.path.join(FIX, "rs_vuln.rs"))
+        hits = {f["line"] for f in findings if f["rule_id"] == "CRY003"}
+        with open(os.path.join(FIX, "rs_vuln.rs"), encoding="utf-8") as fh:
+            lines = fh.readlines()
+        expected_lines = {
+            i for i, line in enumerate(lines, 1)
+            if line.rstrip().endswith("// CRY003")
+        }
+        self.assertTrue(expected_lines.issubset(hits),
+                        f"CRY003 missing from fixture lines "
+                        f"{sorted(expected_lines - hits)}")
+        self.assertEqual({f["severity"] for f in findings
+                          if f["rule_id"] == "CRY003"}, {"medium"})
+
     def test_sec007_credential_in_url_query(self):
         """SEC007 (fixes #571): a credential in a URL query string
         fires — the variable, taint and literal shapes — while the
@@ -13380,6 +13430,7 @@ class TestCache(unittest.TestCase):
         (issue #835), and to 89 when ASSERT001 was ported to C#
         (issue #851), and to 90 when
         CLEAR001 was ported to Rust (issue #840), and to 91 when DISP001 was ported to C#
+
         (issue #846), to 92 when XSS005 was ported to C#
         (issue #848), to 93 when MASS001 was ported to Rust
         (issue #915), to 101 when HDR002 was ported to Ruby
@@ -13401,12 +13452,14 @@ class TestCache(unittest.TestCase):
         to C# (issue #705), and to 141 when TMO001 was ported
         to JavaScript (issue #857), and to 142 when
         LIB001 was ported to PHP (issue #924), and to 143 when DBG001
-        was ported to Rust (issue #930); the version-3
+        was ported to Rust (issue #930), and to 162 when
+        CRY003 was ported to Rust (issue #696; version reserved
+        by the maintainer for this PR); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 143,
-                         "CACHE_VERSION must be 143 after the DBG001 Rust port (issue #930) landed on top of the LIB001 PHP port (issue #924) landed on top of the TMO001 JS port (issue #857) landed on top of the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 162,
+                         "CACHE_VERSION must be 162 after the CRY003 Rust port (issue #696) landed on top of the DBG001 Rust port (issue #930) landed on top of the LIB001 PHP port (issue #924) landed on top of the TMO001 JS port (issue #857) landed on top of the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "
@@ -13431,13 +13484,13 @@ class TestCache(unittest.TestCase):
                          "port (issue #703) landed on top of the SSH001 Rust "
                          "port (issue #784) landed on top of the CLEAR001 "
                          "C# port (issue #785) landed on top of cache-entry "
-                         "validation (issue #727) landed on top of the "
-                         "CRY004 Rust port (issue #698) landed on top of the "
-                         "MASS001 Go port (issue #714) landed on top of the "
-                         "SSTI001 Rust port (issue #706) landed on top of the "
-                         "CRY004 C# port (issue #697) landed on top of the "
-                         "TLS002 C# port (issue #701) landed on top of the "
-                         "LOG001 C# port "
+                         "validation (issue #727) landed on top of the CRY004 "
+                         "Rust port (issue #698) landed on top of the MASS001 "
+                         "Go port (issue #714) landed on top of the SSTI001 "
+                         "Rust port (issue #706) landed on top of the CRY004 "
+                         "C# port (issue #697) landed on top of the TLS002 "
+                         "C# port (issue #701) landed on top of the LOG001 "
+                         "C# port "
                          "(issue #590) landed on top of the CRY007 Rust "
                          "port (issue #699) landed on top of the BIND001 C# "
                          "port (issue #695) landed on top of the TIMEOUT001 Rust "

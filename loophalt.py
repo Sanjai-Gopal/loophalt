@@ -331,6 +331,7 @@ CACHE_VERSION = 93
 # response.headers[...] assignments setting weak security-header values
 # in Rails controllers are now reported and caches need rescanning.
 CACHE_VERSION = 101
+
 # v111: DOS001 now checks Python files (issue #916), so previously
 # silent Flask request-body reads with no MAX_CONTENT_LENGTH are now
 # reported and caches need rescanning.
@@ -397,6 +398,10 @@ CACHE_VERSION = 142
 # dbg!(...) macro call left in shipped code is now reported and caches
 # need rescanning.
 CACHE_VERSION = 143
+# v162: CRY003 now checks Rust files (issue #696), so previously silent
+# des / rc4 crate cipher uses are now reported and caches need
+# rescanning. Version 162 was reserved for this PR by the maintainer.
+CACHE_VERSION = 162
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -7611,6 +7616,9 @@ _CRY003_PATS = {
     "cs": [re.compile(r"\bDES\.Create\s*\("), re.compile(r"\bTripleDES\.Create\s*\("),
            re.compile(r"\bDESCryptoServiceProvider\b"),
            re.compile(r"\bTripleDESCryptoServiceProvider\b")],
+    "rs": [re.compile(r"\bdes::Des\b"), re.compile(r"\bDes::new\s*\("),
+           re.compile(r"\bTdesEde[23]\b"), re.compile(r"\brc4::Rc4\b"),
+           re.compile(r"\bRc4::new\s*\(")],
 }
 
 
@@ -21672,7 +21680,7 @@ RULES = [
     ("CRY002", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY002),
     ("CRY006", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY006),
     ("CRY007", ("js", "py", "cs", "php", "go", "rb", "rs"), rule_CRY007),
-    ("CRY003", ("js", "py", "go", "php", "cs"), rule_CRY003),
+    ("CRY003", ("js", "py", "go", "php", "cs", "rs"), rule_CRY003),
     ("CRY004", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY004),
     ("EVAL001", ("js", "py", "go", "php"), rule_EVAL001),
     ("EVAL002", ("js",), rule_EVAL002),

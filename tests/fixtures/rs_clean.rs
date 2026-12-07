@@ -335,6 +335,11 @@ fn load_fixed_library(user: &str) {
     reassigned = "/opt/plugins/auth.so".to_string();
     let _l5 = unsafe { libloading::Library::new(&reassigned).unwrap() };
     let _ = (_l1, _l2, _l3, _l4, _l5);
+// Strong ciphers stay silent (CRY003, issue #696).
+fn strong_ciphers(key: &[u8]) {
+    let _aes = aes::Aes128::new(key.into()); // CRY003-safe
+    let _chacha = chacha20::ChaCha20Poly1305::new(key.into()); // CRY003-safe
+}
 }
 
 // DBG001 clean (issue #930): a debugging aid inside a test module is
