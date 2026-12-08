@@ -16,6 +16,7 @@ CSRFProtect(app)
 @app.after_request
 def security_headers(resp):
     resp.headers["Content-Security-Policy"] = "default-src 'self'"
+    resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     resp.headers["X-Frame-Options"] = "DENY"
     return resp
 
@@ -250,3 +251,64 @@ headers = {"Authorization": "Bearer " + api_token}
 requests.get("https://api.example.com/data", headers=headers, timeout=10)  # SEC007-safe: credential in header, not URL
 requests.get("https://api.example.com/data?page=2", timeout=10)  # SEC007-safe: non-sensitive query param
 requests.post("https://api.example.com/login", data={"password": pw}, timeout=10)  # SEC007-safe: credential in POST body
+# --- Issue #364: MASS001 safe counterparts (must stay silent) ---
+def create_user_safe(request):
+    user = User(name=request.form["name"], email=request.form["email"])  # MASS001-safe: explicit fields
+    return user
+
+
+def save_form_safe(request):
+    form = UserForm(request.POST)
+    if form.is_valid():
+        form.save()  # MASS001-safe: validated form
+    return form
+
+
+def create_user_literal(request):
+    user = User(**{"name": "x"})  # MASS001-safe: literal mapping
+    return user
+
+
+def update_profile_safe(request):
+    profile.update({"name": request.json["name"]})  # MASS001-safe: explicit keys
+    return profile
+
+# --- Issue #222: sanitized values stay clean ---
+raw_name = input()
+safe_path = sanitize(raw_name)
+open(safe_path)  # clean: sanitize() may validate
+escaped_path = escape(raw_name)
+open(escaped_path)  # clean: escape() may validate
+
+
+# --- Issue #723: a literal library path is a fixed dependency, not a risk ---
+import ctypes
+
+_lib = ctypes.CDLL("libm.so.6")  # clean: fixed path
+ctypes.cdll.LoadLibrary("libc.so.6")  # clean: fixed path
+# --- Issue #359: DISP001 safe counterparts (must stay silent) ---
+import operator
+
+
+def dispatch_safe(user, handler):
+    name = getattr(user, "display_name")  # DISP001-safe: literal attribute name
+    method = getattr(handler, "list_items")  # DISP001-safe: literal attribute name
+    return name, method
+
+
+def set_attr_safe(obj):
+    setattr(obj, "display_name", "x")  # DISP001-safe: literal attribute name
+    return obj
+
+
+def dispatch_dunder_safe(obj):
+    value = obj.__getattribute__("display_name")  # DISP001-safe: literal name
+    obj.__setattr__("display_name", value)  # DISP001-safe: literal name
+    get = operator.attrgetter("display_name")  # DISP001-safe: literal name
+    return get
+
+
+def dispatch_literal_named(obj, request):
+    # A literal that merely spells a tainted variable's name is inert text.
+    method = request.args.get("method")  # tainted
+    return getattr(obj, "method")  # DISP001-safe: literal, not the variable

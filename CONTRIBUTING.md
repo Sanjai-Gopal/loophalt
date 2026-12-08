@@ -28,7 +28,7 @@ def rule_SEC042(ctx):
 
 One exception: the SQL-injection family (SQLI001–SQLI007) is implemented
 as per-language helpers `_sqli_js`, `_sqli_py`, `_sqli_go`, `_sqli_php`,
-`_sqli_rb` and `_sqli_rs` instead of a single `rule_SQLI...` function.
+`_sqli_rb`, `_sqli_cs` and `_sqli_rs` instead of a single `rule_SQLI...` function.
 
 Rule IDs are grouped by family:
 

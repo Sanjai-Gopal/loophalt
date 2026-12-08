@@ -6,6 +6,7 @@ const vm = require('vm');
 
 const API_KEY = "sk-live-9f2k4m7q8w3e5r6t7y2u9i4o6p1"; // SEC001
 const password = "s3cr3t-p@ssw0rd-2024"; // SEC002
+const sessionToken = "xK9mQ2vZ8wLp4RtY7uI3oP6sA1dF5gH0jK9mN3bV6cX8z"; // SEC005 (issue #729)
 const app = express();
 
 app.get('/search', (req, res) => {
@@ -104,6 +105,12 @@ const EMAIL_RE = /(a+)+$/; // REDOS001
 
 function debugLogin(password) {
   console.log('login attempt for', password); // LOG001
+}
+
+function logUserInput(req) {
+  const username = req.query.username;
+  console.log('Login attempt for user: ' + username); // LOG002
+  console.log(`Login attempt for user: ${username}`); // LOG002
 }
 
 const AdmZip = require('adm-zip');
@@ -226,6 +233,12 @@ function loadPrefs() {
 }
 fetch("/api/sync").catch(() => {}); // EXC001 (empty .catch handler)
 
+// --- Issue #302: fetch/axios calls with no timeout (TIMEOUT001) ---
+const axios = require('axios');
+fetch("/api/data"); // TIMEOUT001: no timeout signal
+axios.get("/api/data"); // TIMEOUT001: no timeout in config
+axios.post("/api/data", { item: 1 }); // TIMEOUT001: no timeout in config
+
 // --- Issue #168: secret fixtures (JS) ---
 const pem = '-----BEGIN PRIVATE KEY-----'; // SEC003
 const awsId = 'AKIAIOSFODNN7EXAMPLE'; // SEC004
@@ -288,3 +301,17 @@ fetch(keyUrl); // SEC007 (variable: sensitive param in query string)
 const token = req.query.token; // tainted
 fetch("https://api.example.com/data?token=" + token); // SEC007 (taint shape)
 fetch("https://api.example.com/data?password=hunter2"); // SEC007 (literal shape)
+// --- Issue #222: taint flows through derived expressions ---
+app.get('/derived', (req, res) => {
+  const u = req.query.f; // tainted
+  const p = "/data/" + u;
+  fs.readFile(p); // PATH001 (concatenated)
+  const url = "https://api.example.com/" + u;
+  fetch(url); // SSRF001 (concatenated)
+  const tpl = `/data/${u}`;
+  fs.readFile(tpl); // PATH001 (template literal)
+  const {query} = req;
+  const q = query.q;
+  fs.readFile(q); // PATH001 (destructured request object)
+  res.send('ok');
+});

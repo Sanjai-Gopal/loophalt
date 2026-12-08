@@ -242,6 +242,10 @@ Rails.logger.warn(params[:password]) # LOG001 (direct source)
 logger.error("auth #@token") # LOG001 (shorthand interpolation)
 STDOUT.puts("secret=#{secret}") # LOG001 (STDOUT)
 puts "api_key=#{api_key}" # LOG001 (puts)
+# Tainted input interpolated into a log message (LOG002).
+username = params[:username] # tainted
+Rails.logger.info("Login attempt for user: #{username}") # LOG002
+puts "Login attempt for user: #{username}" # LOG002
 # Zip Slip: rubyzip extracts member names verbatim (ZIP001).
 require 'zip'
 Zip::File.open('uploads/archive.zip') do |zip|
@@ -345,4 +349,75 @@ Rails.application.config.middleware.insert_before 0, Rack::Cors do
     origins '*'
     resource '*', headers: :any, methods: [:get, :post], credentials: true # CORS002 (credentials + wildcard)
   end
+end
+
+# --- Issue #309: Rails CSRF protection disabled (CSRF002) ---
+# Skipping authenticity-token verification removes Rails' default
+# forgery protection for the whole controller.
+class SessionsController < ApplicationController
+  skip_before_action :verify_authenticity_token # CSRF002
+
+  def create
+    render :new
+  end
+end
+
+# skip_forgery_protection is the same opt-out by another name.
+class PasswordsController < ApplicationController
+  skip_forgery_protection # CSRF002
+
+  def update
+    render :edit
+  end
+end
+
+# :null_session is only a hole in a controller that renders HTML
+# forms — this one renders the form view.
+class UsersController < ApplicationController
+  protect_from_forgery with: :null_session # CSRF002
+
+  def new
+    render :new
+  end
+end
+
+# Hardcoded cipher IVs (CRY004): a fixed string assigned to .iv is
+# reused for every message.
+cipher = OpenSSL::Cipher.new('aes-256-cbc')
+cipher.iv = "0123456789abcdef" # CRY004
+cipher.iv = '0123456789abcdef' # CRY004
+cipher.iv = %q{0123456789abcdef} # CRY004
+gcm_cipher = OpenSSL::Cipher.new('aes-256-gcm')
+gcm_cipher.iv = "0123456789abcdef" # CRY004 (GCM nonce reuse)
+# DBG001: Rails debug mode left on, plus debugger calls in shipped code.
+config.consider_all_requests_local = true # DBG001
+binding.pry # DBG001
+byebug # DBG001
+debugger # DBG001
+
+# --- Issue #355: AUTH001 ported to Ruby ---
+# A Rails admin controller with no authentication exposes its actions.
+class Admin::UsersController < ApplicationController
+  def index # AUTH001
+    @users = User.all
+    render json: @users
+  end
+
+  def show # AUTH001
+    @user = User.find(params[:id])
+    render json: @user
+  end
+end
+
+# --- Issue #721: Ruby Kernel#open / bare open() with leading '|' pipe (CMD008) ---
+open("|ls -la") # CMD008 (bare open with pipe)
+open("|cat #{params[:file]}") # CMD008 (interpolated pipe)
+Kernel.open("|whoami") # CMD008 (Kernel.open with pipe)
+Kernel.open("|grep " + params[:q]) # CMD008 (concatenated pipe)
+# Secrets compared with == leak timing info (CMP001).
+if token == params[:token] # CMP001 (secret compared with ==)
+  render json: { ok: true }
+end
+if api_key == request.headers['X-Api-Key'] # CMP001 (secret compared with ==)
+  render json: { ok: true }
 end

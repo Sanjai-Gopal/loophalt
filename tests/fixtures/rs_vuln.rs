@@ -2,6 +2,7 @@
 use std::fs;
 use std::fs::File;
 use std::process::Command;
+use std::time::Duration;
 
 fn main() {
     let api_key = "sk-live-9f2h7dKQp4vX8wZ1mN6b"; // SEC001
@@ -37,8 +38,8 @@ fn main() {
     Command::new("sh").arg("-c").arg("ls -la").output().unwrap(); // safe: literal -c arg
 
     // TLS verification disabled (reqwest).
-    let _client = reqwest::Client::builder().danger_accept_invalid_certs(true).build().unwrap(); // TLS001
-    let _safe_client = reqwest::Client::builder().danger_accept_invalid_certs(false).build().unwrap(); // safe
+    let _client = reqwest::Client::builder().timeout(Duration::from_secs(10)).danger_accept_invalid_certs(true).build().unwrap(); // TLS001
+    let _safe_client = reqwest::Client::builder().timeout(Duration::from_secs(10)).danger_accept_invalid_certs(false).build().unwrap(); // safe
 
     // Weak hashes for passwords.
     let _hash = md5::compute(password.as_bytes()); // CRY001 (MD5 password hash)
@@ -94,6 +95,41 @@ fn main() {
     let _local = TcpListener::bind("127.0.0.1:8080"); // safe
 }
 
+// SSRF001 (issue #476): reqwest calls with a user-controlled URL.
+async fn fetch_remote() {
+    let target = std::env::args().nth(11).unwrap(); // tainted
+    let _body = reqwest::get(&target).await.unwrap().text().await.unwrap(); // SSRF001 (tainted var)
+    let _direct = reqwest::post(&std::env::args().nth(12).unwrap()).await.unwrap(); // SSRF001 (direct source)
+    let http = reqwest::Client::new();
+    let _resp = http.get(&target).send().await.unwrap(); // SSRF001 (client var)
+    let _chained = reqwest::Client::new().get(&target).send().await.unwrap(); // SSRF001 (Client::new chain)
+    let _safe = reqwest::get("https://api.example.com/health").await.unwrap(); // safe: literal URL
+}
+
+// TIMEOUT001 (issue #692): reqwest calls with no timeout configured.
+async fn fetch_no_timeout() {
+    let client = reqwest::Client::new();
+    let _r1 = client.get("https://example.com/").send().await.unwrap(); // TIMEOUT001
+    let _r2 = reqwest::get("https://example.com/").await.unwrap(); // TIMEOUT001
+    let _c = reqwest::Client::new().post("https://example.com").send().await.unwrap(); // TIMEOUT001
+    let _b = reqwest::Client::builder().build().unwrap(); // TIMEOUT001
+    let _multi = client
+        .post("https://example.com/") // TIMEOUT001
+        .send()
+        .await
+        .unwrap();
+    let _timed = reqwest::Client::builder() // safe: builder timeout
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    let _ok = _timed.get("https://example.com/").send().await.unwrap(); // safe: timed client
+    let _per = client.get("https://example.com/")
+        .timeout(Duration::from_secs(5)) // safe: per-request timeout
+        .send()
+        .await
+        .unwrap();
+}
+
 async fn download(path: web::Path<String>) {
     let _d = fs::read(path.into_inner()).unwrap(); // PATH001 (extractor param)
 }
@@ -115,4 +151,108 @@ async fn serve_app() {
     let app = Router::new().route("/", get(index));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await.unwrap();
     axum::serve(listener, app).await.unwrap(); // HDR001
+}
+
+fn permissive_cors() {
+    let _app = App::new().wrap(Cors::permissive()); // CORS001
+}
+
+fn weak_jwt_validation(token: &str, key: &DecodingKey) {
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.validate_exp = false; // JWT002
+    let _data = decode::<Claims>(token, key, &validation);
+}
+
+fn weak_cookie(token: &str) {
+    let _c = Cookie::build("session", token).path("/").finish(); // COOKIE001
+}
+
+fn unverified_jwt(token: &str, key: &DecodingKey) {
+    let _data = jsonwebtoken::dangerous_insecure_decode::<Claims>(&token); // JWT001 (also JWT002)
+    let _data2 = decode::<Claims>(&token, key, &Validation::new(Algorithm::None)); // JWT001
+}
+
+async fn find_user_untrusted(collection: &mongodb::Collection<Document>) {
+    let username = std::env::args().nth(1).unwrap();
+    let filter = doc! { "user": username };
+    let _cur = collection.find(filter).await.unwrap(); // NOSQL001
+}
+
+fn hash_password_weak(password: &str) -> String {
+    bcrypt::hash(password, 4).unwrap() // CRY007
+}
+
+fn hash_password_low_cost(password: &str) -> String {
+    bcrypt::hash(password, 8).unwrap() // CRY007
+}
+
+// SSTI001 (issue #706): user input rendered AS a template (Tera / Handlebars).
+fn render_user_template() {
+    use tera::Tera;
+    use handlebars::Handlebars;
+    let tpl = std::env::args().nth(13).unwrap(); // tainted
+    let context = Context::new();
+    let data = serde_json::json!({});
+    let mut tera = Tera::default();
+    let _a = Tera::one_off(&tpl, &context, true).unwrap(); // SSTI001 (tainted var)
+    let _b = tera.render_str(&tpl, &context).unwrap(); // SSTI001 (tainted var)
+    let hb = Handlebars::new();
+    let _c = hb.render_template(&tpl, &data).unwrap(); // SSTI001 (tainted var)
+    let _d = Handlebars::render_template(&tpl, &data).unwrap(); // SSTI001 (tainted var)
+    let _e = Tera::one_off(&format!("Hello {}", tpl), &context, true).unwrap(); // SSTI001 (format!)
+    let built = format!("Hello {}", tpl); // formatted
+    let _f = tera.render_str(&built, &context).unwrap(); // SSTI001 (formatted var)
+    let _g = Tera::one_off(built.as_str(), &context, true).unwrap(); // SSTI001 (as_str view of formatted var)
+    let _h = Tera::one_off(&std::env::args().nth(14).unwrap(), &context, true).unwrap(); // SSTI001 (direct source)
+    let _i = tera.render_str(&(tpl.to_string() + "!"), &context).unwrap(); // SSTI001 (concat)
+    let _j = tera.render_str( // SSTI001 (multiline call)
+        &tpl,
+        &context,
+    ).unwrap();
+}
+
+// TLS003 (issue #702): certificate verification disabled (openssl / rustls).
+fn insecure_tls() {
+    let mut builder = SslConnector::builder(SslMethod::tls()).unwrap();
+    builder.set_verify(SslVerifyMode::NONE); // TLS003
+    let _ctx = builder.build();
+}
+
+struct AcceptAllVerifier;
+
+impl ServerCertVerifier for AcceptAllVerifier {
+    fn verify_server_cert(&self, _end_entity: &CertificateDer<'_>, _intermediates: &[CertificateDer<'_>], _server_name: &ServerName<'_>, _ocsp_response: &[u8], _now: UnixTime) -> Result<ServerCertVerified, rustls::Error> { // TLS003 (accept-all body)
+        Ok(ServerCertVerified::assertion())
+    }
+}
+
+// SSH001 (issue #784): ssh2 handshake with no host-key verification.
+fn connect_unverified() {
+    let tcp = std::net::TcpStream::connect("example.com:22").unwrap();
+    let mut sess = ssh2::Session::new().unwrap();
+    sess.handshake(&tcp).unwrap(); // SSH001
+    let mut channel = sess.channel_session().unwrap();
+    channel.exec("id").unwrap();
+}
+
+// CRY004 (issue #698): hardcoded IV in cbc::Encryptor / Decryptor.
+fn fixed_iv_cbc(key: &GenericArray<u8, U16>) {
+    let _e1 = cbc::Encryptor::new(key, GenericArray::from_slice(b"1234567890123456")); // CRY004
+    let _e2 = cbc::Decryptor::new(key, b"1234567890123456".into()); // CRY004
+    let _e3 = Encryptor::new(key, [0u8; 16].into()); // CRY004
+    let _e4 = cbc::Encryptor::new_from_slices(key, b"1234567890123456"); // CRY004
+    let _e5 = Encryptor::new(key, [1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8].into()); // CRY004
+}
+
+// LDAP injection (issue #707): ldap3 filter built from user input — the
+// issue's format! case (multi-line call) and a filter held in a
+// variable, resolved via its `let` binding, via search_ext.
+async fn ldap_lookup(conn: &mut LdapConn) {
+    let username = std::env::args().nth(1).unwrap();
+    let (rs, _res) = conn.search("dc=example,dc=com", Scope::Subtree, // LDAP001
+        &format!("(uid={})", username), vec!["cn"]).await.unwrap();
+    let filter = format!("(uid={})", username);
+    let (_rs2, _res2) = conn.search_ext("dc=example,dc=com", Scope::Subtree, // LDAP001
+        &filter, vec!["cn"]).await.unwrap();
+    let _ = (rs, _res, _rs2, _res2);
 }

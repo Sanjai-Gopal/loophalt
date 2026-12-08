@@ -146,6 +146,12 @@ def log_attempt(token):
     app.logger.info("login token: " + token)  # LOG001
 
 
+def log_user_input(request):
+    username = request.form["username"]  # tainted
+    app.logger.info("Login attempt for user: " + username)  # LOG002
+    app.logger.info(f"Login attempt for user: {username}")  # LOG002
+
+
 def ldap_lookup(user):
     return conn.search_s('dc=example,dc=com', ldap.SCOPE_SUBTREE, "(uid=" + user + ")")  # LDAP001
 
@@ -381,3 +387,84 @@ requests.get(url, timeout=10)  # SEC007 (variable: sensitive param in query stri
 token = request.args.get("token")  # tainted
 requests.get("https://api.example.com/data?token=" + token, timeout=10)  # SEC007 (taint shape)
 requests.get("https://api.example.com/data?password=hunter2", timeout=10)  # SEC007 (literal shape)
+# --- Issue #364: MASS001 ported to Python (model built from raw request data) ---
+def create_user(request):
+    user = User(**request.form.to_dict())  # MASS001
+    return user
+
+
+def update_profile(request):
+    profile.update(request.json)  # MASS001
+    return profile
+
+
+def create_account(request):
+    account = Account.objects.create(**request.POST)  # MASS001
+    return account
+
+
+def create_member(request):
+    data = request.data  # tainted
+    member = Member(**data)  # MASS001 (tainted var)
+    return member
+
+# --- Issue #222: taint flows through derived expressions ---
+user_input = input()
+built_path = "/data/" + user_input
+open(built_path)  # PATH001
+stripped_path = user_input.strip()
+open(stripped_path)  # PATH001
+built_url = "https://api.example.com/" + user_input
+requests.get(built_url, timeout=10)  # SSRF001
+acc_path = "/data/"
+acc_path += user_input
+open(acc_path)  # PATH001
+chosen_path = user_input if True else "safe"
+open(chosen_path)  # PATH001
+holder = {"k": user_input}
+open(holder["k"])  # PATH001
+user_items = [user_input]
+open(user_items[0])  # PATH001
+fbuilt_path = f"/data/{user_input}"
+open(fbuilt_path)  # PATH001
+req_args = request.args
+aliased = req_args.get("x")
+open(aliased)  # PATH001
+
+
+# --- Issue #723: LIB001 — native library loaded from a user-controlled path ---
+import ctypes
+
+ctypes.CDLL(request.args.get("lib"))  # LIB001
+user_lib = request.form["lib"]  # tainted
+ctypes.cdll.LoadLibrary(user_lib)  # LIB001
+# --- Issue #359: DISP001 ported to Python (getattr / setattr on user input) ---
+import operator
+
+
+@app.route('/dispatch')
+def dispatch(request):
+    method = request.args.get("method")  # tainted
+    result = getattr(obj, method)()  # DISP001 (tainted var)
+    return result
+
+
+@app.route('/set-attr')
+def set_attr(request):
+    setattr(obj, request.args.get("attr"), value)  # DISP001 (direct source)
+    return "ok"
+
+
+def dispatch_dynamic(request):
+    method = request.args.get("method")  # tainted
+    result = getattr(obj, "run_" + method)()  # DISP001 (concatenated)
+    fn = getattr(obj, f"do_{method}")  # DISP001 (interpolated)
+    return result, fn
+
+
+def dispatch_dunder(request):
+    method = request.args.get("method")  # tainted
+    obj.__getattribute__(method)  # DISP001
+    obj.__setattr__(method, 1)  # DISP001
+    get = operator.attrgetter(method)  # DISP001
+    return get

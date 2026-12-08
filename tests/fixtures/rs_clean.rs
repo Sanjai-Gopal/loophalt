@@ -2,6 +2,7 @@
 use std::fs;
 use std::fs::File;
 use std::process::Command;
+use std::time::Duration;
 
 fn main() {
     // Secrets come from the environment, never from literals.
@@ -25,7 +26,7 @@ fn main() {
     Command::new("convert").arg("in.png").arg("out.png").output().unwrap();
 
     // Certificate verification stays on (TLS001).
-    let _client = reqwest::Client::builder().danger_accept_invalid_certs(false).build().unwrap();
+    let _client = reqwest::Client::builder().timeout(Duration::from_secs(10)).danger_accept_invalid_certs(false).build().unwrap();
 
     // Hashes of static data, not passwords, stay silent (CRY001/CRY002/CRY006).
     let _sum = md5::compute(b"logo.png");
@@ -79,4 +80,122 @@ async fn serve_app() {
         ));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await.unwrap();
     axum::serve(listener, app).await.unwrap();
+}
+
+fn explicit_cors() {
+    let _cors = CorsLayer::new().allow_origin("https://app.example.com"); // CORS001-safe
+}
+
+fn verify_jwt(token: &str, key: &DecodingKey) {
+    let _data = decode::<Claims>(token, key, &Validation::default()); // JWT002-safe
+}
+
+fn safe_cookie(token: &str) {
+    let _c = Cookie::build("session", token).http_only(true).secure(true).finish(); // COOKIE001-safe
+}
+
+// SSRF001 clean (issue #476): fixed URLs stay silent.
+// TIMEOUT001 clean (issue #692): the client is built with a timeout.
+async fn fetch_health() {
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(10)).build().unwrap();
+    let _health = http.get("https://api.example.com/health").send().await.unwrap();
+    let _status = http.get("https://status.example.com/").send().await.unwrap();
+}
+
+fn verified_jwt_hs256(token: &str, key: &DecodingKey) {
+    let _data = decode::<Claims>(&token, key, &Validation::new(Algorithm::HS256)); // JWT001-safe
+}
+
+async fn find_static_user(collection: &mongodb::Collection<Document>) {
+    let filter = doc! { "role": "viewer" };
+    let _cur = collection.find(filter).await.unwrap(); // NOSQL001-safe
+}
+
+fn hash_password_safe(password: &str) -> String {
+    bcrypt::hash(password, 12).unwrap() // CRY007-safe: recommended cost
+}
+
+fn hash_password_default_cost(password: &str) -> String {
+    bcrypt::hash(password, bcrypt::DEFAULT_COST).unwrap() // CRY007-safe: library default
+}
+
+// SSTI001-safe (issue #706): fixed templates stay silent — only the
+// template argument matters, so tainted data passed as context is fine.
+fn render_fixed_template() {
+    use tera::Tera;
+    use handlebars::Handlebars;
+    let context = Context::new();
+    let data = serde_json::json!({});
+    let mut tera = Tera::default();
+    let hb = Handlebars::new();
+    let _a = Tera::one_off("Hello {{ name }}", &context, true).unwrap(); // literal template
+    let _b = tera.render_str("Hello {{ name }}", &context).unwrap(); // literal template
+    let _c = hb.render_template("Hello {{ name }}", &data).unwrap(); // literal template
+    let _d = tera.render("index.html", &context).unwrap(); // fixed template name, not a sink
+    let _e = Tera::one_off(&format!("Hello"), &context, true).unwrap(); // format! with no {} is fixed
+    let _f = hb.render_template("Hello {{ name }}", &name).unwrap(); // tainted data, fixed template
+    // A sink named only in a comment or a string must stay silent.
+    // Tera::one_off(user_template, &context, true) is dangerous — see the docs.
+    let _doc = "call handlebars.render_template(tpl, &data) to render";
+    let _ = _doc;
+}
+
+// TLS003 clean (issue #702): verification stays on for openssl / rustls.
+fn verified_tls() {
+    let mut builder = SslConnector::builder(SslMethod::tls()).unwrap();
+    builder.set_verify(SslVerifyMode::PEER);
+    let _ctx = builder.build();
+    let _connector = TlsConnector::new().unwrap(); // default verification
+}
+
+struct PinningVerifier;
+
+impl ServerCertVerifier for PinningVerifier {
+    fn verify_server_cert(&self, _end_entity: &CertificateDer<'_>, _intermediates: &[CertificateDer<'_>], _server_name: &ServerName<'_>, _ocsp_response: &[u8], _now: UnixTime) -> Result<ServerCertVerified, rustls::Error> {
+        // Real validation happens here; a failure is an error, never Ok.
+        Err(rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer))
+    }
+}
+
+// SSH001 clean (issue #784): host key verified against known hosts.
+fn connect_verified() {
+    let tcp = std::net::TcpStream::connect("example.com:22").unwrap();
+    let mut sess = ssh2::Session::new().unwrap();
+    sess.handshake(&tcp).unwrap();
+    let mut known_hosts = sess.knownhosts().unwrap();
+    known_hosts.read_file("known_hosts").unwrap();
+    let (key, _) = sess.host_key().unwrap();
+    known_hosts.check("example.com", key).unwrap();
+}
+
+// SSH001 clean (issue #784): host-key fingerprint compared before use.
+fn connect_pinned(expected_key: &[u8]) {
+    let tcp = std::net::TcpStream::connect("example.com:22").unwrap();
+    let mut sess = ssh2::Session::new().unwrap();
+    sess.handshake(&tcp).unwrap();
+    assert_eq!(sess.host_key(), Some(expected_key)); // SSH001-safe: fingerprint pinned
+}
+
+// CRY004 clean (issue #698): IVs from OsRng / a variable / a short
+// literal stay silent.
+fn random_iv_cbc(key: &GenericArray<u8, U16>, iv: &GenericArray<u8, U16>) {
+    let _ok1 = cbc::Encryptor::<Aes128>::new(key.into(), iv); // CRY004-safe: variable IV
+    let mut rng_iv = [0u8; 16];
+    OsRng.fill_bytes(&mut rng_iv);
+    let _ok2 = cbc::Encryptor::<Aes128>::new(key.into(), rng_iv.into()); // CRY004-safe: RNG IV
+    let _ok3 = cbc::Decryptor::<Aes128>::new(key.into(), b"short".into()); // CRY004-safe: short literal
+}
+
+// LDAP001 clean (issue #707): static filter literals stay silent —
+// inline, via a variable holding a literal, and via a format! with no
+// interpolation.
+async fn ldap_lookup_safe(conn: &mut LdapConn) {
+    let (_rs, _res) = conn.search("dc=example,dc=com", Scope::Subtree,
+        "(objectClass=user)", vec!["cn"]).await.unwrap(); // LDAP001-safe: static filter
+    let filter = "(objectClass=user)";
+    let (_rs2, _res2) = conn.search_ext("dc=example,dc=com", Scope::Subtree,
+        &filter, vec!["cn"]).await.unwrap(); // LDAP001-safe: variable holding a literal
+    let (_rs3, _res3) = conn.search("dc=example,dc=com", Scope::Subtree,
+        &format!("(objectClass=user)"), vec!["cn"]).await.unwrap(); // LDAP001-safe: format! without interpolation
+    let _ = (_rs, _res, _rs2, _res2, _rs3, _res3);
 }

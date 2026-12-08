@@ -260,3 +260,60 @@ Rails.application.config.middleware.insert_before 0, Rack::Cors do
     resource '*', headers: :any, methods: [:get, :post], credentials: true # CORS002-safe
   end
 end
+
+# --- Issue #309: default forgery protection stays clean (CSRF002-safe) ---
+# The default :exception strategy keeps Rails' protection on.
+class SessionsController < ApplicationController
+  protect_from_forgery with: :exception # CSRF002-safe
+end
+
+# An API-only controller legitimately uses :null_session — it renders
+# JSON, never HTML forms.
+class Api::V1::UsersController < ApplicationController
+  protect_from_forgery with: :null_session # CSRF002-safe
+
+  def index
+    render json: User.all
+  end
+end
+
+# A fresh random IV per encryption stays clean (CRY004).
+cipher = OpenSSL::Cipher.new('aes-256-cbc')
+cipher.iv = SecureRandom.random_bytes(16)
+cipher.iv = OpenSSL::Random.random_bytes(16)
+cipher.iv = iv_from_key_derivation
+cipher.iv = "#{iv_prefix}0123456789"
+cipher.iv = "short"
+# DBG001-safe: debug pages off / env-gated, no live debugger calls.
+config.consider_all_requests_local = false
+config.consider_all_requests_local = Rails.env.development?
+# binding.pry was removed before shipping
+example = 'binding.pry' # safe: quoted example
+debugger = build_debugger # safe: local variable, not the debugger call
+
+# --- Issue #355: an admin controller WITH authentication stays clean (AUTH001-safe) ---
+class Admin::UsersController < ApplicationController
+  before_action :authenticate_user!
+  before_action :require_admin!
+
+  def index
+    @users = User.all
+    render json: @users
+  end
+end
+
+# --- Issue #721: File.open, URI.open, and plain filenames stay silent (CMD008-safe) ---
+File.open("|not_a_shell_pipe", "r")
+URI.open("|not_a_shell_pipe")
+open("reports/summary.txt", "r")
+Kernel.open("reports/summary.txt", "r")
+# Constant-time comparison stays clean (CMP001), as does == on non-secrets.
+if ActiveSupport::SecurityUtils.secure_compare(token, params[:token])
+  render json: { ok: true }
+end
+if Rack::Utils.secure_compare(api_key, request.headers['X-Api-Key'])
+  render json: { ok: true }
+end
+if count == limit # safe: non-secret comparison
+  puts "done"
+end
