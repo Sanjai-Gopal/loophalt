@@ -335,6 +335,10 @@ CACHE_VERSION = 101
 # silent Flask request-body reads with no MAX_CONTENT_LENGTH are now
 # reported and caches need rescanning.
 CACHE_VERSION = 111
+# v98: XSS005 now checks PHP files (issue #913), so previously silent
+# Blade `{!! ... !!}` unescaped output of user input is now reported
+# and caches need rescanning.
+CACHE_VERSION = 98
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -16938,16 +16942,153 @@ def rule_XXE002(ctx):
 # XSS005 — framework HTML-injection sinks beyond innerHTML (JS), plus Go
 # html/template escaping bypass via template.HTML, and text/template
 # rendered into HTTP responses (no escaping at all), plus C# / Razor
-# Html.Raw() escaping bypass (issue #848)
+# Html.Raw() escaping bypass (issue #848), and Blade `{!! ... !!}` raw
+# output (issue #913)
 # ---------------------------------------------------------------------------
 
+# User-input shapes Blade's unescaped output must be checked against.
+# Laravel's request object is not in TAINT_SOURCES["php"] (that table
+# feeds every PHP rule), so the Blade-specific sources live here: the
+# request accessors/helpers, the facades, and the superglobals XSS004
+# already treats as input (including $_SERVER, whose attacker-influenced
+# keys XSS004 names).
+_BLADE_SOURCE_PATTERNS = (
+    r"\$_(?:GET|POST|REQUEST|COOKIE)\b",
+    r"\$_SERVER\b",
+    # $request->input('x'), ->query/get/post/cookie/header/all/only/...,
+    # and bare property reads such as $request->name.
+    r"\$request\s*->",
+    # request('x') and request()->input('x') helpers.
+    r"(?<![\w$>])request\s*\(",
+    # Facades: Request::input(...), Input::get(...), Route::input(...).
+    r"\b(?:Request|Input|Route)\s*::",
+)
+
+
+def _blade_escape_wrapped(expr):
+    """True when expr is exactly one e()/htmlspecialchars()/htmlentities() call.
+
+    strip_tags() is deliberately absent: stripping tags does not make a
+    value safe to echo raw. Only a call that wraps the whole expression
+    counts, so `e($x) . $request->input('y')` still fires.
+    """
+    e = expr.strip()
+    m = re.match(r"\\?(?:e|htmlspecialchars|htmlentities)\s*\(", e)
+    if not m:
+        return False
+    i = e.index("(", m.start())
+    depth = 0
+    quote = None
+    while i < len(e):
+        ch = e[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return not e[i + 1:].strip()
+        i += 1
+    return False
+
+
+def _xss005_php_blade(ctx):
+    """Unescaped Blade output `{!! ... !!}` of user input (PHP).
+
+    Blade escapes `{{ ... }}` automatically, but `{!! ... !!}` compiles
+    to a raw echo, so any Laravel request data, superglobal, or variable
+    tainted from one lands in the page unescaped. Literal HTML strings,
+    the escaped `{{ ... }}` form, e()/htmlspecialchars()/htmlentities()
+    wrappers, Blade comments, PHP comments, and @-escaped directives
+    stay silent. A directive may span several lines; the finding is
+    reported at the line where `{!!` opens.
+    """
+    out = []
+    text = "\n".join(ctx.lines)
+    # Regions where `{!!` is not a live Blade directive: PHP code spans
+    # (which also cover PHP comments and strings), Blade comments, and
+    # line-leading PHP-style comments.
+    skip = []
+    for m in re.finditer(r"<\?(?:php\b|=)(?:.*?\?>|.*\Z)", text,
+                          re.S | re.I):
+        skip.append((m.start(), m.end()))
+    comment_start = None
+    for m in re.finditer(r"\{\{--|--\}\}", text):
+        if m.group() == "{{--":
+            if comment_start is None:
+                comment_start = m.start()
+        elif comment_start is not None:
+            skip.append((comment_start, m.end()))
+            comment_start = None
+    if comment_start is not None:
+        skip.append((comment_start, len(text)))
+    off = 0
+    for line in ctx.lines:
+        m = re.match(r"\s*(?://|#)", line)
+        if m:
+            skip.append((off + m.start(), off + len(line)))
+        off += len(line) + 1
+    for m in re.finditer(r"/\*.*?\*/", text, re.S):
+        skip.append((m.start(), m.end()))
+
+    blade_why = ("Blade escapes {{ ... }} automatically, but {!! ... !!} "
+                 "compiles to a raw PHP echo, so user input written this "
+                 "way reaches the browser unescaped: reflected/stored "
+                 "XSS — the same hole as echo (XSS004) through the "
+                 "template engine.")
+    blade_fix = ("Use the escaped {{ ... }} form, or pass the value "
+                 "through e() / htmlspecialchars() / htmlentities() "
+                 "before echoing it raw.")
+    for m in re.finditer(r"\{!!(.*?)!!\}", text, re.S):
+        start = m.start()
+        if start > 0 and text[start - 1] == "@":
+            continue  # @{!! ... !!}: escaped literal for JS frameworks
+        if any(s <= start < e for s, e in skip):
+            continue
+        expr = m.group(1).strip()
+        if not expr:
+            continue
+        if _fixed_string_expression(expr, "php"):
+            continue  # static HTML string: safe
+        if _blade_escape_wrapped(expr):
+            continue  # escaped first: safe
+        lineno = text.count("\n", 0, start) + 1
+        taint_var, taint_src = ctx.flow(expr, lineno)
+        if not taint_var and not taint_src:
+            src_match = None
+            for pat in _BLADE_SOURCE_PATTERNS:
+                src_match = re.search(pat, expr)
+                if src_match:
+                    break
+            if src_match is None:
+                continue
+            taint_src = _source_call_text(expr, src_match)
+        out.append(ctx.hit(
+            "XSS005", "high",
+            "Unescaped Blade output of user input ({!! !!})", lineno,
+            blade_why, blade_fix,
+            taint=_taint_note(taint_var, taint_src, "{!! !!}")))
+    return out
+
+
 def rule_XSS005(ctx):
-    """insertAdjacentHTML, Vue v-html, Angular bypassSecurityTrust* (js);
+    """Unescaped Blade output {!! ... !!} of user input (php);
+    insertAdjacentHTML, Vue v-html, Angular bypassSecurityTrust* (js);
     template.HTML() on dynamic values, and text/template executed into
     an http.ResponseWriter (go); Markup() marking dynamic values as
     trusted HTML (py); raw() / .html_safe marking dynamic values as
     trusted HTML (rb); Html.Raw() rendering dynamic values without
-    HTML encoding (cs, including .cshtml / .razor views)."""
+    HTML encoding (cs, including .cshtml / .razor views); Blade {!! !!} unescaped
+    output of user input (php)."""
+    if ctx.lang == "php":
+        return _xss005_php_blade(ctx)
     out = []
     if ctx.lang == "cs":
         cs_why = ("@Html.Raw(...) renders the value without HTML "
@@ -19842,7 +19983,7 @@ RULES = [
     ("CMP001", ("js", "py", "go", "php", "rb", "cs"), rule_CMP001),
     ("REDIR002", ("js",), rule_REDIR002),
     ("XXE002", ("js",), rule_XXE002),
-    ("XSS005", ("js", "go", "py", "rb", "cs"), rule_XSS005),
+    ("XSS005", ("js", "go", "py", "rb", "cs", "php"), rule_XSS005),
     ("DESER002", ("js", "py"), rule_DESER002),
     ("XSS006", ("py",), rule_XSS006),
     ("DESER003", ("rb",), rule_DESER003),
