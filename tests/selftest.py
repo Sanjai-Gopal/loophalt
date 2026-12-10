@@ -370,7 +370,7 @@ EXPECTED = {
     "v2_vuln.go": {"SSTI001", "CORS002", "CMP001", "XSS005", "HDR002"},
     "ruby_vuln.rb": {"SEC006", "CMD005", "EVAL004", "EVAL007", "SQLI005", "DESER003", "RAND005", "CRY001", "CRY002", "MASS001",
                      "DISP001", "REDIR001", "CLEAR001", "TLS001", "JWT002", "PATH001", "ERR001", "LDAP001", "TLS002", "TLS003", "CRLF001",
-                     "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY004", "CRY006", "CRY007", "REDOS001", "ZIP001", "LOG001", "LOG002", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001", "UPL001", "BIND001", "SSTI001", "CORS002", "CSRF002", "DBG001", "AUTH001", "CMP001", "SEC007", "COOKIE001", "XSS005"},
+                     "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY004", "CRY006", "CRY007", "REDOS001", "ZIP001", "LOG001", "LOG002", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001", "UPL001", "BIND001", "SSTI001", "CORS002", "CSRF002", "DBG001", "AUTH001", "CMP001", "SEC007", "COOKIE001", "XSS005", "HDR002"},
     "ruby_vuln.erb": {"CMD005", "SQLI005", "EVAL004", "DESER003", "RAND005", "XSS007", "SSTI001", "MASS001", "XSS005"},    "cs_vuln.cs": {"CRY004", "CRY005", "SEC006", "CMD006", "SQLI006", "XSS008", "DESER004", "TLS005", "LOG001",
                    "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY001", "CRY002", "CRY003",
                    "CRY006", "CRY007", "AUTH001", "NOSQL001", "HDR001", "EXC001", "LDAP001", "UPL001", "PATH002", "REDIR001", "JWT001", "SSRF001", "BIND001", "JWT002", "TIMEOUT001", "XPATH001", "XXE001", "TLS002", "CLEAR001", "LOG002", "CMP001", "DBG001", "CRLF001", "ZIP001", "PERM001", "DESER001", "ASSERT001", "DISP001", "XSS005"},
@@ -378,7 +378,7 @@ EXPECTED = {
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
                    "PATH001", "PATH002", "REDOS001", "PERM001", "BIND001", "HDR001", "CORS001", "CORS002", "JWT002", "COOKIE001", "JWT001", "NOSQL001", "SSRF001", "TIMEOUT001", "CRY007", "CRY004",
-                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001"},
+                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001"},
     "Dockerfile_vuln": {"DOCK001", "DOCK002", "DOCK003", "DOCK004", "DOCK005",
                         "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006"},
     "vue_vuln.vue": {"EVAL001"},
@@ -460,14 +460,14 @@ PINNED_MATRIX = {
     ("EVAL006", "py"), ("EVAL007", "rb"), ("EVAL008", "js"), ("EVAL009", "php"), ("LIB001", "py"), ("EXC001", "cs"), ("EXC001", "go"), ("EXC001", "js"), ("EXC001", "php"), ("EXC001", "py"), ("EXTRACT001", "js"), ("EXTRACT001", "py"),
     ("HDR001", "go"), ("HDR001", "js"), ("HDR001", "php"), ("HDR001", "py"),
     ("HDR001", "cs"), ("HDR001", "rs"),
-    ("HDR002", "go"), ("HDR002", "js"), ("HDR002", "py"), ("HDR002", "php"), ("JWT001", "cs"), ("JWT001", "go"), ("JWT001", "js"), ("JWT001", "php"), ("JWT001", "py"),
+    ("HDR002", "go"), ("HDR002", "js"), ("HDR002", "py"), ("HDR002", "php"), ("HDR002", "rb"), ("JWT001", "cs"), ("JWT001", "go"), ("JWT001", "js"), ("JWT001", "php"), ("JWT001", "py"),
      ("JWT001", "rs"),
     ("JWT002", "go"), ("JWT002", "js"), ("JWT002", "php"), ("JWT002", "py"),
     ("JWT002", "rb"), ("KUB001", "yaml"), ("KUB002", "yaml"), ("KUB003", "yaml"),
     ("KUB004", "yaml"), ("LDAP001", "js"), ("LDAP001", "php"), ("LDAP001", "py"),
     ("LDAP001", "rb"), ("LDAP001", "cs"), ("LDAP001", "rs"), ("LOG001", "go"), ("LOG001", "js"), ("LOG001", "php"),
     ("LOG001", "py"), ("LOG001", "rb"), ("LOG001", "cs"), ("LOG002", "go"), ("LOG002", "js"), ("LOG002", "php"),
-    ("LOG002", "py"), ("LOG002", "rb"), ("LOG002", "cs"), ("LS001", "js"), ("MASS001", "go"), ("MASS001", "py"), ("MASS001", "rb"), ("MSG001", "js"),
+    ("LOG002", "py"), ("LOG002", "rb"), ("LOG002", "cs"), ("LS001", "js"), ("MASS001", "go"), ("MASS001", "py"), ("MASS001", "rb"), ("MASS001", "rs"), ("MSG001", "js"),
     ("NOSQL001", "cs"), ("NOSQL001", "go"), ("NOSQL001", "js"), ("NOSQL001", "php"), ("NOSQL001", "py"),
     ("PATH001", "go"), ("PATH001", "js"), ("PATH001", "php"), ("PATH001", "py"), ("PATH001", "rb"),
     ("PATH001", "rs"), ("PATH002", "go"), ("PATH002", "js"), ("PATH002", "php"),
@@ -3265,6 +3265,97 @@ class TestFixtures(unittest.TestCase):
             "<?php\n"
             "header('Location: /dashboard');\n"), [],
             "a Location: redirect alone must stay silent")
+
+    def test_issue854_hdr002_ruby_weak_header_values(self):
+        """Issue #854: HDR002 ported to Ruby — a Rails controller
+        setting a security header with a weak value fires (medium):
+        an HSTS max-age below one year (or missing entirely), a CSP
+        containing 'unsafe-inline' / 'unsafe-eval', and an
+        X-Frame-Options value other than DENY / SAMEORIGIN. Strong
+        values, a weak value named only in a comment, a value held in
+        a variable, and a headers[...] assignment in a file that is
+        not a Rails controller stay silent. Ruby gates on a class
+        inheriting ApplicationController / ActionController::Base."""
+        sys.path.insert(0, ROOT)
+        import loophalt
+
+        def hdr002(source):
+            with tempfile.NamedTemporaryFile(
+                    suffix=".rb", mode="w", delete=False) as tmp:
+                tmp.write(source)
+                path = tmp.name
+            try:
+                return [f for f in loophalt.scan_file(path)
+                        if f.rule_id == "HDR002"]
+            finally:
+                os.unlink(path)
+
+        # The issue's acceptance fixture: exactly three findings, one
+        # per weak header.
+        weak_rb = (
+            "class ApplicationController < ActionController::Base\n"
+            "  before_action :set_headers\n"
+            "\n"
+            "  def set_headers\n"
+            "    response.headers[\"Strict-Transport-Security\"] = "
+            "\"max-age=60\"\n"
+            "    response.headers[\"Content-Security-Policy\"] = "
+            "\"default-src 'self' 'unsafe-inline'\"\n"
+            "    headers[\"X-Frame-Options\"] = \"ALLOWALL\"\n"
+            "  end\n"
+            "end\n")
+        hits = hdr002(weak_rb)
+        self.assertEqual(len(hits), 3,
+                         "the issue fixture must fire HDR002 three times")
+        self.assertEqual({h.line for h in hits}, {5, 6, 7},
+                         "HDR002 must report on the weak-header lines")
+        self.assertTrue(all(h.severity == "medium" for h in hits))
+        # Strong values stay silent.
+        self.assertEqual(hdr002(
+            "class ApplicationController < ActionController::Base\n"
+            "  before_action :set_headers\n"
+            "\n"
+            "  def set_headers\n"
+            "    response.headers[\"Strict-Transport-Security\"] = "
+            "\"max-age=31536000; includeSubDomains\"\n"
+            "    response.headers[\"Content-Security-Policy\"] = "
+            "\"default-src 'self'\"\n"
+            "    headers[\"X-Frame-Options\"] = \"DENY\"\n"
+            "  end\n"
+            "end\n"), [],
+            "strong header values must stay silent")
+        # X-Frame-Options SAMEORIGIN is strong; an HSTS value with no
+        # max-age fires; a commented-out weak value and a variable
+        # value stay silent.
+        self.assertEqual(len(hdr002(
+            "class HeadersController < ApplicationController\n"
+            "  def set_headers\n"
+            "    response.headers[\"X-Frame-Options\"] = \"SAMEORIGIN\"\n"
+            "    response.headers[\"Strict-Transport-Security\"] = "
+            "\"includeSubDomains\"\n"
+            "  end\n"
+            "end\n")), 1,
+            "SAMEORIGIN must stay silent and a missing max-age must fire")
+        self.assertEqual(hdr002(
+            "class HeadersController < ApplicationController\n"
+            "  def set_headers\n"
+            "    # response.headers[\"Content-Security-Policy\"] = "
+            "\"default-src 'self' 'unsafe-inline'\"\n"
+            "    response.headers[\"Strict-Transport-Security\"] = hsts\n"
+            "  end\n"
+            "end\n"), [],
+            "a commented-out weak value and a variable value must "
+            "stay silent")
+        # Not a Rails controller: the same weak headers stay silent.
+        self.assertEqual(hdr002(
+            "module HeaderHelper\n"
+            "  def set_headers\n"
+            "    response.headers[\"Strict-Transport-Security\"] = "
+            "\"max-age=60\"\n"
+            "  end\n"
+            "end\n"), [],
+            "a headers assignment outside a Rails controller must "
+            "stay silent")
 
     def test_issue368_dos001_unbounded_body_read(self):
         """Issue #368: DOS001 — io.ReadAll / ioutil.ReadAll on a
@@ -8033,6 +8124,85 @@ class TestFixtures(unittest.TestCase):
             {f["severity"] for f in findings
              if f["rule_id"] == "MASS001"}, {"high"})
 
+    def test_mass001_rust_mass_assignment(self):
+        """MASS001 (issue #915): axum Json<Model> / actix
+        web::Json<Model> bindings and serde_json::from_str of the
+        body into a model fire when the bound value is persisted;
+        a CreateUserRequest DTO mapped field-by-field, a
+        deny_unknown_fields model, a read-only binding, a
+        config-file parse, and a binding named only in a comment
+        or a string stay silent."""
+        code = (
+            "async fn create(Json(user): Json<User>) { db.insert(user).await; }\n"  # 1 MASS001
+            "async fn create_dto(Json(req): Json<CreateUserRequest>) {\n"           # 2 silent
+            "    let user = User { name: req.name, is_admin: false };\n"
+            "    db.insert(user).await;\n"
+            "}\n"
+            "async fn update(payload: web::Json<Account>) {\n"                      # 6 MASS001
+            "    repo.save(&payload.0).await;\n"
+            "}\n"
+            "async fn read_only(Json(user): Json<User>) {\n"                        # 9 silent
+            "    println!(\"{}\", user.name);\n"
+            "}\n"
+            "#[serde(deny_unknown_fields)]\n"
+            "struct Profile { name: String, is_admin: bool }\n"
+            "async fn create_profile(Json(profile): Json<Profile>) {\n"             # 14 silent
+            "    db.insert(profile).await;\n"
+            "}\n"
+            "async fn from_body(body: String) {\n"
+            "    let account: Account = serde_json::from_str(&body).unwrap();\n"    # 18 MASS001
+            "    db.update(account).await;\n"
+            "}\n"
+            "async fn from_config() {\n"
+            "    let cfg: Config = serde_json::from_str(include_str!(\"config.json\")).unwrap();\n"  # 22 silent
+            "    db.insert(cfg).await;\n"
+            "}\n"
+            "// async fn commented(Json(user): Json<User>) { db.insert(user).await; }\n"  # 25 silent
+            "async fn alias(Json(user): Json<models::User>) {\n"                    # 26 MASS001
+            "    let u = user.clone();\n"
+            "    diesel::insert_into(users::table).values(&u).execute(conn);\n"
+            "}\n"
+            "async fn multiline(\n"
+            "    Json(mut member): Json<Member>,\n"                                 # 31 MASS001
+            ") {\n"
+            "    member.save(&db).await;\n"
+            "}\n"
+        )
+        findings = self._scan_source(code, ".rs")
+        by_key = {(f["rule_id"], f["line"]): f for f in findings}
+        for ln in (1, 6, 18, 26, 31):
+            self.assertIn(("MASS001", ln), by_key,
+                          f"MASS001 line {ln} missing")
+            self.assertEqual(by_key[("MASS001", ln)]["severity"], "high")
+        self.assertIn("request body",
+                      by_key[("MASS001", 1)]["taint_flow"])
+        for ln in (2, 9, 14, 22, 25):
+            self.assertNotIn(("MASS001", ln), by_key,
+                             f"line {ln}: safe counterpart flagged")
+
+    def test_rs_mass001_fixture_lines(self):
+        """Issue #915: every MASS001-marked line in rs_vuln.rs fires
+        MASS001 (high), and no other line in the fixture does."""
+        _code, findings = scan(os.path.join(FIX, "rs_vuln.rs"))
+        mass_lines = {f["line"] for f in findings
+                      if f["rule_id"] == "MASS001"}
+        with open(os.path.join(FIX, "rs_vuln.rs"),
+                  encoding="utf-8") as fh:
+            lines = fh.readlines()
+        expected_lines = {
+            i for i, line in enumerate(lines, 1)
+            if "// MASS001" in line
+            and not line.lstrip().startswith("// MASS001 (")
+        }
+        self.assertEqual(
+            mass_lines, expected_lines,
+            "MASS001 fixture lines mismatch: "
+            f"missing {sorted(expected_lines - mass_lines)}, "
+            f"extra {sorted(mass_lines - expected_lines)}")
+        self.assertEqual(
+            {f["severity"] for f in findings
+             if f["rule_id"] == "MASS001"}, {"high"})
+
     def test_eval007_ruby_require_load(self):
         """EVAL007 (issue #367): Ruby require / require_relative / load
         with a user-controlled path fires; literal paths, constant
@@ -12709,12 +12879,14 @@ class TestCache(unittest.TestCase):
         (issue #851), and to 90 when
         CLEAR001 was ported to Rust (issue #840), and to 91 when DISP001 was ported to C#
         (issue #846), to 92 when XSS005 was ported to C#
-        (issue #848), and to 111 when DOS001 was ported to Python
+        (issue #848), to 93 when MASS001 was ported to Rust
+        (issue #915), to 101 when HDR002 was ported to Ruby
+        (issue #854), and to 111 when DOS001 was ported to Python
         (issue #916); the version-3 rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
         self.assertEqual(loophalt.CACHE_VERSION, 111,
-                         "CACHE_VERSION must be 111 after the DOS001 Python port (issue #916) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+                         "CACHE_VERSION must be 111 after the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "

@@ -15,9 +15,24 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   `app.config.update(...)` or a config class), a bounded
   `request.stream.read(n)` stays silent, and a cap set to `None`
   (Flask's no-limit default) still fires, as does commented-out
-  config. Python fixtures extended and covered by selftest (405 of
-  418 supported pairs pinned); `scan --rules` lists DOS001 with
+  config. Python fixtures extended and covered by selftest (407 of
+  420 supported pairs pinned); `scan --rules` lists DOS001 with
   `go,py`; `CACHE_VERSION` 111.
+
+- **MASS001 ported to Rust (fixes #915)** — axum
+  `Json(user): Json<User>` / actix `web::Json<User>` handler
+  bindings and `serde_json::from_str`/`from_value` of the request
+  body into a model type now fire MASS001 (high, CWE-915) when the
+  bound value is persisted (insert/save/update and friends, incl.
+  diesel `.values(&model)` and SeaORM `model.insert(&db)`): serde
+  fills every field present in the JSON, so a client can set
+  fields the form never offered (`is_admin`, `balance`). Binding
+  into a dedicated DTO (`CreateUserRequest`, `...Input`,
+  `...Form`, `...Payload`), a `#[serde(deny_unknown_fields)]`
+  struct, a read-only binding, and a config-file parse stay
+  silent. Rust fixtures extended and covered by selftest;
+  `scan --rules` lists MASS001 with `rb,py,go,rs`;
+  `CACHE_VERSION` 93.
 
 - **DISP001 ported to C# (fixes #846)** — `Type.GetMethod(...)`
   now fires DISP001 (high, CWE-470) when the method name is user
@@ -37,6 +52,17 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   request input, and `||` / `&&`-weakened guards still fire. C#
   fixtures extended and covered by selftest; `scan --rules` lists
   DISP001 with `rb,php,py,go,cs`; `CACHE_VERSION` 91.
+
+- **HDR002 ported to Ruby (fixes #854)** — a Rails controller
+  setting `response.headers["Strict-Transport-Security"] = "max-age=60"`,
+  `response.headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline'"`
+  or `headers["X-Frame-Options"] = "ALLOWALL"` now fires HDR002
+  (medium, CWE-693). A strong HSTS max-age, a CSP without
+  'unsafe-inline'/'unsafe-eval', and X-Frame-Options DENY/SAMEORIGIN
+  stay silent, as does a `headers[...]` assignment in a file that is
+  not a Rails controller and a header value held in a variable. Ruby
+  fixtures extended and covered by selftest; `scan --rules` lists
+  HDR002 with `js,py,go,php,rb`; `CACHE_VERSION` 101.
 
 - **CLEAR001 ported to Rust (fixes #840)** — `FtpStream::connect(...)`
   (the `ftp` / `suppaftp` crates, including fully-qualified
