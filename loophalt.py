@@ -323,6 +323,10 @@ CACHE_VERSION = 91
 # silent Html.Raw() calls wrapping dynamic values are now reported and
 # caches need rescanning.
 CACHE_VERSION = 92
+# v93: MASS001 now checks Rust files (issue #915), so previously
+# silent axum/actix Json<Model> bindings persisted without a DTO
+# are now reported and caches need rescanning.
+CACHE_VERSION = 93
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -17543,9 +17547,195 @@ def _mass001_go_body_bytes(ctx, expr, lineno):
     return False
 
 
+
+# Rust mass assignment (issue #915): same DTO naming bar as the Go
+# port — a dedicated request/DTO/input/form/payload type only carries
+# the permitted fields, so binding into it is the safe shape.
+_MASS001_RS_DTO_RE = re.compile(r"(?i)(?:request|dto|input|form|payload)")
+# Persistence sinks for a bound model: repository/collection calls
+# taking the value, a method on the value itself (SeaORM
+# `model.insert(&db)`), and diesel's `.values(&model)`.
+_MASS001_RS_PERSIST = (
+    r"(?:insert_one|insert_many|insert|save|update_one|update_many|"
+    r"update|replace_one|create|upsert|persist|store|add|values)")
+
+
+def _mass001_rs_deny_unknown(ctx, typename):
+    """True if `struct <typename>` in this file carries
+    #[serde(deny_unknown_fields)] — unknown JSON fields are then
+    rejected instead of filling model attributes."""
+    pat = re.compile(r"\bstruct\s+" + re.escape(typename) + r"\b")
+    for idx, line in enumerate(ctx.lines):
+        if pat.search(_code_line(line, "rs")):
+            window = "\n".join(ctx.lines[max(0, idx - 5):idx + 1])
+            if "deny_unknown_fields" in window:
+                return True
+    return False
+
+
+def _mass001_rs_persisted(ctx, var, start_line):
+    """True if `var` (or a plain alias of it) is persisted in the
+    enclosing function: passed to an insert/save/update-style call,
+    or such a method is called on it. Scanning stops at the next
+    function declaration so a same-named variable elsewhere in the
+    file cannot incriminate this binding."""
+    end = len(ctx.lines)
+    for idx in range(start_line, len(ctx.lines)):
+        if _FUNC_DECL["rs"].match(_code_line(ctx.lines[idx], "rs")):
+            end = idx
+            break
+    text = "\n".join(_code_line(ctx.lines[idx], "rs")
+                      for idx in range(start_line - 1, end))
+    names = {var}
+    # Plain aliases only: `let u = user;`, `let u = &user;`,
+    # `let u = user.clone();`, `let u = payload.0;`,
+    # `let u = payload.into_inner();`, struct-update `..user`.
+    # An explicit field-by-field rebuild is the safe shape and does
+    # not alias.
+    for m in re.finditer(
+            r"\blet\s+(?:mut\s+)?([A-Za-z_]\w*)\s*(?::[^=;]+)?=\s*"
+            r"(?:&\s*)?(" + "|".join(sorted(names)) + r")"
+            r"(?:\s*\.\s*(?:0|clone\s*\(\s*\)|into_inner\s*\(\s*\)))?"
+            r"\s*;", text):
+        names.add(m.group(1))
+    for m in re.finditer(
+            r"\blet\s+(?:mut\s+)?([A-Za-z_]\w*)\s*(?::[^=;]+)?="
+            r"[^;]*\.\.\s*(" + "|".join(sorted(names)) + r")\b", text):
+        names.add(m.group(1))
+    for name in names:
+        esc = re.escape(name)
+        if re.search(r"\b" + esc + r"\s*\.\s*"  # loophalt: skip=REDOS002
+                     + _MASS001_RS_PERSIST + r"\s*\(", text):
+            return True
+        if re.search(r"\." + _MASS001_RS_PERSIST  # loophalt: skip=REDOS002
+                     + r"\s*\([^;]{0,300}?\b" + esc + r"\b", text,
+                     re.S):
+            return True
+        if re.search(r"::" + _MASS001_RS_PERSIST  # loophalt: skip=REDOS002
+                     + r"\s*\([^;]{0,300}?\b" + esc + r"\b", text,
+                     re.S):
+            return True
+    return False
+
+
 def rule_MASS001(ctx):
     """Rails mass assignment — model construction/update with raw params."""
     out = []
+    if ctx.lang == "rs":
+        # Rust (issue #915): axum `Json(user): Json<User>` / actix
+        # `web::Json<User>` binds the whole request body into the
+        # type — if that type is the DB model and the value is then
+        # persisted (insert/save/update/...), serde has filled every
+        # field present in the JSON, including ones the form never
+        # offered (`is_admin`, `balance`). The same holds for
+        # `serde_json::from_str/from_value/...` of the body into a
+        # model type. Heuristic, matching the Go port's precision
+        # bar: the bound type must not be DTO-named
+        # (request/dto/input/form/payload — a dedicated
+        # `CreateUserRequest` mapped field-by-field stays silent),
+        # a `#[serde(deny_unknown_fields)]` struct definition in
+        # the file stays silent, and the bound value must actually
+        # reach a persistence call in the same function — merely
+        # reading fields off it is not mass assignment. A binding
+        # named only in a comment or a string stays silent.
+        code_lines = [_code_line(line, "rs") for line in ctx.lines]
+        text = "\n".join(code_lines)
+        starts = []
+        pos = 0
+        for line in code_lines:
+            starts.append(pos)
+            pos += len(line) + 1
+
+        def line_of(offset):
+            lo, hi = 0, len(starts) - 1
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if starts[mid] <= offset:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            return lo + 1
+
+        bindings = []  # (line, var, typename, sink)
+        # Destructured extractor parameter — this shape only occurs
+        # as a handler parameter pattern.
+        for m in re.finditer(
+                r"(?:web::|axum::)?Json\s*\(\s*(?:mut\s+)?"
+                r"([A-Za-z_]\w*)\s*\)\s*:\s*"
+                r"(?:web::|axum::)?Json\s*<\s*([\w:]+)\s*>", text):
+            bindings.append((m.start(), m.group(1), m.group(2), "Json"))
+        # Named extractor parameter, only inside a fn parameter list
+        # (a `let x: Json<User>` annotation or a `-> Json<User>`
+        # return type is not a body binding).
+        for fm in re.finditer(r"\bfn\s+[A-Za-z_]\w*\s*(?:<[^>]*>)?\s*\(",
+                              text):
+            depth, j = 1, fm.end()
+            while j < len(text) and depth:
+                if text[j] == "(":
+                    depth += 1
+                elif text[j] == ")":
+                    depth -= 1
+                j += 1
+            params = text[fm.end():j - 1]
+            for m in re.finditer(
+                    r"\b([A-Za-z_]\w*)\s*:\s*"
+                    r"(?:web::|axum::)?Json\s*<\s*([\w:]+)\s*>",
+                    params):
+                bindings.append((fm.end() + m.start(), m.group(1),
+                                 m.group(2), "Json"))
+        # serde_json::from_* of the body into a named model type,
+        # via a let annotation or a turbofish.
+        for m in re.finditer(
+                r"\blet\s+(?:mut\s+)?([A-Za-z_]\w*)"
+                r"(?:\s*:\s*([\w:]+))?\s*=\s*"
+                r"(?:serde_json::)?from_(?:str|value|slice|reader)"
+                r"(?:\s*::<\s*([\w:]+)\s*>)?\s*\(([^;]*?)\)",
+                text, re.S):
+            typename = m.group(3) or m.group(2)
+            if not typename:
+                continue
+            # A body-ish word inside a string literal
+            # (include_str!("config.json")) is not the request body.
+            arg = re.sub(r'"(?:\\.|[^"\\])*"', '""', m.group(4))
+            if not re.search(
+                    r"\b(?:body|payload|request|req|input|data|value|"
+                    r"json|bytes)\b", arg):
+                taint_var, taint_src = ctx.flow(
+                    arg.strip().lstrip("&"), line_of(m.start()))
+                if not (taint_var or taint_src):
+                    continue
+            bindings.append((m.start(), m.group(1), typename,
+                             "serde_json::from_*"))
+        seen = set()
+        for offset, var, typename, sink in bindings:
+            typename = typename.split("::")[-1]
+            i = line_of(offset)
+            if (i, var) in seen:
+                continue
+            seen.add((i, var))
+            if _in_string(code_lines[i - 1],
+                          offset - starts[i - 1], "rs"):
+                continue
+            if _MASS001_RS_DTO_RE.search(typename):
+                continue
+            if _mass001_rs_deny_unknown(ctx, typename):
+                continue
+            if not _mass001_rs_persisted(ctx, var, i):
+                continue
+            out.append(ctx.hit(
+                "MASS001", "high",
+                "Request body bound straight into a DB model", i,
+                "Json<T> / serde_json deserialization fills every "
+                "field present in the request body — if T is the DB "
+                "model and the value is persisted as-is, an attacker "
+                "sets any attribute the model accepts, including "
+                "admin flags, by adding it to the JSON.",
+                "Bind into a dedicated request DTO carrying only "
+                "the permitted fields — Json<CreateUserRequest> — "
+                "then copy those fields onto the model explicitly, "
+                "never persist the bound model directly.",
+                taint=_taint_note(None, "request body", sink)))
+        return out
     if ctx.lang == "py":
         # Python (issue #364): Django / Flask / SQLAlchemy mass
         # assignment — Model(**request.<source>),
@@ -19560,7 +19750,7 @@ RULES = [
     ("XSS006", ("py",), rule_XSS006),
     ("DESER003", ("rb",), rule_DESER003),
     ("DESER004", ("cs",), rule_DESER004),
-    ("MASS001", ("rb", "py", "go"), rule_MASS001),
+    ("MASS001", ("rb", "py", "go", "rs"), rule_MASS001),
     ("DISP001", ("rb", "php", "py", "go", "cs"), rule_DISP001),
     ("SEC006", ("js", "py", "go", "php", "rb", "cs", "rs",
                 "tf", "yaml", "docker"), rule_SEC006),

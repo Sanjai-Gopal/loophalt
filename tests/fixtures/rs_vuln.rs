@@ -372,3 +372,24 @@ fn zero_iv_and_ecb(key: &GenericArray<u8, U16>) {
     let _c7 = Ecb::<Aes256, U16>::new(&key.into()); // CRY005
     let _ = (_c1, _c2, _c3, _c4, _c5, _c6, _c7);
 }
+
+// MASS001 (issue #915): axum/actix Json<Model> bound straight from
+// the request body and persisted, and serde_json::from_str of the
+// body into a model — serde fills every field present in the JSON.
+async fn mass_create_user(Json(user): Json<User>) { // MASS001
+    db.insert(user).await;
+}
+
+async fn mass_update_account(payload: web::Json<Account>) { // MASS001
+    repo.save(&payload.0).await;
+}
+
+async fn mass_from_body(body: String) {
+    let member: Member = serde_json::from_str(&body).unwrap(); // MASS001
+    db.update(member).await;
+}
+
+async fn mass_alias(Json(user): Json<models::User>) { // MASS001
+    let u = user.clone();
+    diesel::insert_into(users::table).values(&u).execute(conn);
+}

@@ -6,6 +6,21 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **MASS001 ported to Rust (fixes #915)** — axum
+  `Json(user): Json<User>` / actix `web::Json<User>` handler
+  bindings and `serde_json::from_str`/`from_value` of the request
+  body into a model type now fire MASS001 (high, CWE-915) when the
+  bound value is persisted (insert/save/update and friends, incl.
+  diesel `.values(&model)` and SeaORM `model.insert(&db)`): serde
+  fills every field present in the JSON, so a client can set
+  fields the form never offered (`is_admin`, `balance`). Binding
+  into a dedicated DTO (`CreateUserRequest`, `...Input`,
+  `...Form`, `...Payload`), a `#[serde(deny_unknown_fields)]`
+  struct, a read-only binding, and a config-file parse stay
+  silent. Rust fixtures extended and covered by selftest;
+  `scan --rules` lists MASS001 with `rb,py,go,rs`;
+  `CACHE_VERSION` 93.
+
 - **DISP001 ported to C# (fixes #846)** — `Type.GetMethod(...)`
   now fires DISP001 (high, CWE-470) when the method name is user
   input: a tainted variable, a direct request source
