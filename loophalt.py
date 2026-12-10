@@ -327,6 +327,10 @@ CACHE_VERSION = 92
 # silent axum/actix Json<Model> bindings persisted without a DTO
 # are now reported and caches need rescanning.
 CACHE_VERSION = 93
+# v101: HDR002 now checks Ruby files (issue #854), so previously silent
+# response.headers[...] assignments setting weak security-header values
+# in Rails controllers are now reported and caches need rescanning.
+CACHE_VERSION = 101
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -15304,7 +15308,11 @@ def rule_HDR002(ctx):
     (js/py/go); PHP (issue #853) has no framework entrypoint to
     gate on, so a file counts when it sends one of the three headers
     with a header() call — a Location: redirect alone is not a
-    security header. A bare mention in a comment stays silent.
+    security header. Ruby (issue #854) gates on a Rails controller
+    file: a class inheriting ApplicationController /
+    ActionController::Base setting response.headers["Name"] = "value"
+    (or the headers["Name"] shorthand). A bare mention in a comment
+    stays silent.
     """
     text = "\n".join(ctx.lines)
     if ctx.lang == "js":
@@ -15332,6 +15340,19 @@ def rule_HDR002(ctx):
         if not re.search(
                 r"(?i)\bheader\s*\(\s*['\"](?:Strict-Transport-Security|"
                 r"Content-Security-Policy|X-Frame-Options)\b", text):
+            return []
+    elif ctx.lang == "rb":
+        # Rails controller file: a class inheriting
+        # ApplicationController / ActionController::Base that sets
+        # response headers. The per-line loop below only judges HSTS /
+        # CSP / X-Frame-Options lines, so a controller that sets other
+        # headers (or none) stays silent, as does a headers[...]
+        # assignment in a non-controller file (a Rack middleware, a
+        # test helper) — that is not a served Rails response.
+        if not re.search(
+                r"(?m)^\s*class\s+[\w:]+\s*<\s*"
+                r"(?:ApplicationController|ActionController::Base)\b",
+                text):
             return []
     else:
         return []
@@ -19731,7 +19752,7 @@ RULES = [
     ("LOG002", ("js", "py", "go", "php", "rb", "cs"), rule_LOG002),
     ("LDAP001", ("js", "py", "php", "rb", "cs", "rs"), rule_LDAP001),
     ("HDR001", ("js", "py", "go", "php", "cs", "rs"), rule_HDR001),
-    ("HDR002", ("js", "py", "go", "php"), rule_HDR002),
+    ("HDR002", ("js", "py", "go", "php", "rb"), rule_HDR002),
     ("SSTI001", ("js", "py", "go", "php", "rb", "rs"), rule_SSTI001),
     ("COOKIE001", ("js", "py", "php", "rb", "rs"), rule_COOKIE001),
     ("RAND004", ("php",), rule_RAND004),
