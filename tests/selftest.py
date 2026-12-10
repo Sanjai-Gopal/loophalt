@@ -383,7 +383,7 @@ EXPECTED = {
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
                    "PATH001", "PATH002", "REDOS001", "PERM001", "BIND001", "HDR001", "CORS001", "CORS002", "JWT002", "COOKIE001", "JWT001", "NOSQL001", "SSRF001", "TIMEOUT001", "CRY007", "CRY004",
-                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001", "LIB002"},
+                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001", "LIB002", "DBG001"},
     "Dockerfile_vuln": {"DOCK001", "DOCK002", "DOCK003", "DOCK004", "DOCK005",
                         "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006"},
     "vue_vuln.vue": {"EVAL001"},
@@ -455,7 +455,7 @@ PINNED_MATRIX = {
     ("CRY006", "go"), ("CRY006", "js"), ("CRY006", "php"), ("CRY006", "py"),
     ("CRY006", "rb"), ("CRY006", "rs"), ("CRY007", "cs"), ("CRY007", "go"), ("CRY007", "js"),
     ("CRY007", "php"), ("CRY007", "py"), ("CRY007", "rb"), ("CRY007", "rs"), ("CSRF001", "go"), ("CSRF001", "js"),
-    ("CSRF001", "php"), ("CSRF001", "py"), ("CSRF001", "rs"), ("CSRF002", "rb"), ("DBG001", "go"), ("DBG001", "js"),    ("DBG001", "php"), ("DBG001", "py"), ("DBG001", "rb"), ("DBG001", "cs"), ("DESER001", "js"), ("DESER001", "php"), ("DESER001", "py"), ("DESER001", "cs"),
+    ("CSRF001", "php"), ("CSRF001", "py"), ("CSRF001", "rs"), ("CSRF002", "rb"), ("DBG001", "go"), ("DBG001", "js"),    ("DBG001", "php"), ("DBG001", "py"), ("DBG001", "rb"), ("DBG001", "cs"), ("DBG001", "rs"), ("DESER001", "js"), ("DESER001", "php"), ("DESER001", "py"), ("DESER001", "cs"),
     ("DESER002", "js"), ("DESER002", "py"), ("DESER003", "rb"), ("DESER004", "cs"),
     ("DISP001", "cs"), ("DISP001", "go"), ("DISP001", "php"), ("DISP001", "py"), ("DISP001", "rb"), ("DOCK001", "docker"), ("DOCK002", "docker"),
     ("DOCK003", "docker"), ("DOCK004", "docker"), ("DOCK005", "docker"), ("DOS001", "go"), ("DOS001", "py"), ("DOS001", "cs"), ("DOS001", "js"), ("PLG001", "go"), ("LIB002", "rs"),
@@ -13400,12 +13400,13 @@ class TestCache(unittest.TestCase):
         to C# (issue #781), and to 140 when SSTI001 was ported
         to C# (issue #705), and to 141 when TMO001 was ported
         to JavaScript (issue #857), and to 142 when
-        LIB001 was ported to PHP (issue #924); the version-3
+        LIB001 was ported to PHP (issue #924), and to 143 when DBG001
+        was ported to Rust (issue #930); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 142,
-                         "CACHE_VERSION must be 142 after the LIB001 PHP port (issue #924) landed on top of the TMO001 JS port (issue #857) landed on top of the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 143,
+                         "CACHE_VERSION must be 143 after the DBG001 Rust port (issue #930) landed on top of the LIB001 PHP port (issue #924) landed on top of the TMO001 JS port (issue #857) landed on top of the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "
@@ -19989,6 +19990,98 @@ class TestIssue705Ssti001CSharp(unittest.TestCase):
         for src in cases:
             with self.subTest(src=src.strip()):
                 self.assertEqual(self._ssti_lines(src), [])
+
+
+class TestIssue930Dbg001Rust(unittest.TestCase):
+    """Issue #930: DBG001 ported to Rust — std's dbg! macro left in
+    shipped code prints expressions, file and line to stderr."""
+
+    def _dbg001_lines(self, src, name="main.rs", subdir=None):
+        with tempfile.TemporaryDirectory() as d:
+            folder = os.path.join(d, subdir) if subdir else d
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, name)
+            with open(path, "w") as fh:
+                fh.write(src)
+            _, findings = scan(path)
+        return sorted(f["line"] for f in findings
+                      if f["rule_id"] == "DBG001")
+
+    def test_dbg_invocations_flagged(self):
+        src = (
+            "fn handler(x: u32) {\n"
+            "    dbg!(x);\n"
+            "    let y = dbg!(x + 1);\n"
+            "    std::dbg!(x);\n"
+            "    core::dbg!(x);\n"
+            "    dbg! { x };\n"
+            "    dbg![x];\n"
+            "    let _ = y;\n"
+            "}\n"
+        )
+        self.assertEqual(self._dbg001_lines(src), [2, 3, 4, 5, 6, 7])
+
+    def test_one_finding_per_line(self):
+        src = "fn f(x: u32) { dbg!(x); dbg!(x); }\n"
+        self.assertEqual(self._dbg001_lines(src), [1])
+
+    def test_test_modules_comments_and_strings_stay_clean(self):
+        src = (
+            "#[cfg(test)]\n"
+            "mod tests {\n"
+            "    #[test]\n"
+            "    fn logs() { dbg!(1); }\n"
+            "}\n"
+            "#[test]\n"
+            "fn standalone() { dbg!(2); }\n"
+            "#[cfg(test)]\n"
+            "fn test_helper() { dbg!(3); }\n"
+            "// dbg!(x);\n"
+            'let example = "dbg!(x)";\n'
+        )
+        self.assertEqual(self._dbg001_lines(src), [])
+
+    def test_other_identifiers_and_paths_stay_clean(self):
+        src = (
+            "my_dbg!(x);\n"
+            "x.dbg!(y);\n"
+            "foo::dbg!(z);\n"
+        )
+        self.assertEqual(self._dbg001_lines(src), [])
+
+    def test_debug_in_test_files_stays_clean(self):
+        src = "fn helper(x: u32) { dbg!(x); }\n"
+        self.assertEqual(
+            self._dbg001_lines(src, name="helpers_test.rs"), [])
+        self.assertEqual(
+            self._dbg001_lines(src, name="helpers_tests.rs"), [])
+        self.assertEqual(
+            self._dbg001_lines(src, name="integration.rs",
+                               subdir="tests"), [])
+        self.assertEqual(self._dbg001_lines(src), [1])
+
+    def test_rust_fixture_lines(self):
+        """Every DBG001-marked line in rs_vuln.rs fires DBG001, and
+        no other line in the fixture does."""
+        _code, findings = scan(os.path.join(FIX, "rs_vuln.rs"))
+        hit_lines = {f["line"] for f in findings
+                     if f["rule_id"] == "DBG001"}
+        with open(os.path.join(FIX, "rs_vuln.rs"),
+                  encoding="utf-8") as fh:
+            lines = fh.readlines()
+        expected_lines = {
+            i for i, line in enumerate(lines, 1)
+            if "// DBG001" in line
+        }
+        self.assertEqual(
+            hit_lines, expected_lines,
+            "rs_vuln.rs: DBG001 fixture lines mismatch: "
+            f"missing {sorted(expected_lines - hit_lines)}, "
+            f"extra {sorted(hit_lines - expected_lines)}")
+        self.assertEqual(
+            {f["severity"] for f in findings
+             if f["rule_id"] == "DBG001"}, {"medium"})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

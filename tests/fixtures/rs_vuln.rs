@@ -408,3 +408,16 @@ fn load_user_library(path: &str, user: &str) {
     let _l5 = unsafe { libloading::Library::new(&built).unwrap() }; // LIB002 (push_str build)
     let _ = (_l1, _l2, _l3, _l4, _l5);
 }
+
+// Issue #930: DBG001 ported to Rust — std's dbg! macro prints the
+// expression, file and line to stderr, so calls left in shipped code
+// leak runtime values into the logs.
+fn debug_left_in_handler(x: u32) {
+    dbg!(x); // DBG001
+    let y = dbg!(x + 1); // DBG001
+    std::dbg!(x); // DBG001
+    core::dbg!(x); // DBG001
+    dbg! { x }; // DBG001
+    dbg![x]; // DBG001
+    let _ = y;
+}

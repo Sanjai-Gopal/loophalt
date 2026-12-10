@@ -6,6 +6,18 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **DBG001 ported to Rust (fixes #930)** — the std `dbg!(...)`
+  macro (also `dbg! { ... }` / `dbg![...]` and `std::dbg!(...)` /
+  `core::dbg!(...)`) left in shipped `.rs` code now fires DBG001
+  (medium, CWE-489): `dbg!` prints the expression, source file and
+  line to stderr, so a call left behind can dump user-controlled
+  values into the logs. A call inside a `#[cfg(test)]` module, in a
+  Cargo integration-test file (`tests/foo.rs`, `*_test.rs`,
+  `*_tests.rs`), in a comment or in a string literal stays silent, as
+  does `my_dbg!` / `x.dbg!` / another path's `dbg!`. Rust fixtures
+  extended and covered by selftest; `scan --rules` lists DBG001 with
+  `js,py,go,php,rb,cs,rs`; `CACHE_VERSION` 143.
+
 - **LIB001 ported to PHP (fixes #924)** — `dl(...)` with a
   user-controlled extension path now fires LIB001 (high, CWE-829):
   `dl()` loads a shared extension at runtime and runs its

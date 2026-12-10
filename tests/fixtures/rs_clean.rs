@@ -336,3 +336,20 @@ fn load_fixed_library(user: &str) {
     let _l5 = unsafe { libloading::Library::new(&reassigned).unwrap() };
     let _ = (_l1, _l2, _l3, _l4, _l5);
 }
+
+// DBG001 clean (issue #930): a debugging aid inside a test module is
+// development practice, and a call named only in a comment or a string
+// literal is not live code.
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn debug_in_test() {
+        let value = 1;
+        dbg!(value);
+    }
+}
+
+fn commented_and_quoted_dbg(x: u32) {
+    // dbg!(x); — removed before shipping.
+    let _example = "dbg!(x)";
+}
