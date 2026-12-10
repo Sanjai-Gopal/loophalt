@@ -323,6 +323,10 @@ CACHE_VERSION = 91
 # silent Html.Raw() calls wrapping dynamic values are now reported and
 # caches need rescanning.
 CACHE_VERSION = 92
+# v93: DOS001 now checks Python files (issue #916), so previously
+# silent Flask request-body reads with no MAX_CONTENT_LENGTH are now
+# reported and caches need rescanning.
+CACHE_VERSION = 93
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -18488,20 +18492,92 @@ def rule_TIMEOUT001(ctx):
     return out
 
 
-# DOS001 — unbounded request-body read in Go (issue #368).
+# DOS001 — unbounded request-body read: Go (issue #368), Python (#916).
 #
-# Receiver shapes mirror the Go taint-source table above
+# Go receiver shapes mirror the Go taint-source table above
 # (io.ReadAll(r.Body) is already a source); the guard spellings are
 # the two safe idioms the issue names. A body reassigned to a bounded
 # reader earlier in the file (r.Body = http.MaxBytesReader(...)) counts
 # as guarded for that receiver too.
+#
+# The Python shapes are the Flask body reads: request.get_data(),
+# request.stream.read() with no length, and the request.data
+# property. They stay silent when the file configures a
+# MAX_CONTENT_LENGTH cap (Flask then rejects an oversized body
+# before the handler buffers it) or the stream read carries an
+# explicit length. A cap set to None is Flask's "no limit" default,
+# so it does not count as configured.
 _DOS001_BODY = re.compile(
     r"(?:(?:r|req)\.Body|(?:c|ctx)\.Request\.Body)\b")
 _DOS001_GUARD = re.compile(r"(?:MaxBytesReader|LimitReader)\s*\(")
+_DOS001_PY_MAX = re.compile(
+    r"(?:\[\s*['\"]MAX_CONTENT_LENGTH['\"]\s*\]\s*="
+    r"|['\"]MAX_CONTENT_LENGTH['\"]\s*:"
+    r"|\bMAX_CONTENT_LENGTH\b\s*(?::|=))"
+    r"(?!=)\s*(?!None\b)\S")
+_DOS001_PY_CALLS = (
+    ("request.get_data()", r"\brequest\s*\.\s*get_data", True),
+    ("request.stream.read()",
+     r"\brequest\s*\.\s*stream\s*\.\s*read", False),
+)
+_DOS001_PY_DATA = re.compile(
+    r"\brequest\s*\.\s*data\b(?!\s*(?:\(|=(?!=)))")
+
+
+def _dos001_python(ctx):
+    """Flask request-body read with no MAX_CONTENT_LENGTH cap."""
+    for line in ctx.lines:
+        comment_at = _py_comment_at(line)
+        code = line if comment_at is None else line[:comment_at]
+        m = _DOS001_PY_MAX.search(code)
+        if m and not _in_string(code, m.start(), "py"):
+            return []  # a size cap is configured for this app
+    out = []
+    fix = ("Set app.config['MAX_CONTENT_LENGTH'] to a byte cap sized "
+           "to the largest legitimate request, or read a bounded "
+           "chunk with request.stream.read(n).")
+    for i, line in enumerate(ctx.lines, 1):
+        shapes = []
+        for shape, pat, always in _DOS001_PY_CALLS:
+            for args in call_args_all(line, pat, lang="py"):
+                args = args.strip()
+                if always:
+                    shapes.append(shape)
+                elif not args:
+                    # read() is unbounded; read( spanning lines may
+                    # still carry a length, so only the closed empty
+                    # call counts.
+                    if re.search(pat + r"\s*\(\s*\)", line):
+                        shapes.append(shape)
+                elif re.fullmatch(r"(?:size\s*=\s*)?(?:-\s*1|None)",
+                                  args):
+                    shapes.append(shape)
+        comment_at = _py_comment_at(line)
+        for m in _DOS001_PY_DATA.finditer(line):
+            if comment_at is not None and m.start() >= comment_at:
+                continue
+            if _in_string(line, m.start(), "py"):
+                continue
+            shapes.append("request.data")
+            break
+        for shape in shapes:
+            out.append(ctx.hit(
+                "DOS001", "medium",
+                "unbounded request-body read (%s, no "
+                "MAX_CONTENT_LENGTH)" % shape, i,
+                "%s buffers the entire request body in memory and "
+                "no MAX_CONTENT_LENGTH is configured in this file "
+                "— one oversized request can exhaust server memory "
+                "(CWE-400, uncontrolled resource consumption)."
+                % shape,
+                fix))
+    return out
 
 
 def rule_DOS001(ctx):
-    """Go io.ReadAll on a request body with no size limit."""
+    """Unbounded request-body read: Go io.ReadAll, Flask body."""
+    if ctx.lang == "py":
+        return _dos001_python(ctx)
     out = []
     if ctx.lang != "go":
         return out
@@ -19569,7 +19645,7 @@ RULES = [
     ("BIND001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_BIND001),
     ("SSH001", ("js", "py", "go", "php", "rb", "rs"), rule_SSH001),
     ("TIMEOUT001", ("py", "rb", "js", "rs", "cs"), rule_TIMEOUT001),
-    ("DOS001", ("go",), rule_DOS001),
+    ("DOS001", ("go", "py"), rule_DOS001),
     ("PLG001", ("go",), rule_PLG001),
     ("EXC001", ("py", "js", "php", "go", "cs"), rule_EXC001),
     ("ASSERT001", ("py", "php", "cs"), rule_ASSERT001),

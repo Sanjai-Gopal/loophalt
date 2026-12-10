@@ -6,6 +6,19 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **DOS001 ported to Python (fixes #916)** — Flask
+  `request.get_data()`, `request.stream.read()` with no length and
+  the `request.data` property now fire DOS001 (medium, CWE-400)
+  when no `MAX_CONTENT_LENGTH` is configured in the file: one
+  oversized request is buffered whole in memory. The same reads
+  stay silent with a cap configured (`app.config[...]`,
+  `app.config.update(...)` or a config class), a bounded
+  `request.stream.read(n)` stays silent, and a cap set to `None`
+  (Flask's no-limit default) still fires, as does commented-out
+  config. Python fixtures extended and covered by selftest (405 of
+  418 supported pairs pinned); `scan --rules` lists DOS001 with
+  `go,py`; `CACHE_VERSION` 93.
+
 - **DISP001 ported to C# (fixes #846)** — `Type.GetMethod(...)`
   now fires DISP001 (high, CWE-470) when the method name is user
   input: a tainted variable, a direct request source

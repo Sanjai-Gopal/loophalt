@@ -480,3 +480,17 @@ def render_markup_fstring(request):
 
 def render_markup_direct(user_input):
     return markupsafe.Markup(user_input)  # XSS005 (tainted argument)
+
+
+# --- Issue #916: DOS001 ported to Python (Flask body read, no cap) ---
+def upload_unbounded(request):
+    data = request.get_data()  # DOS001
+    return len(data)
+
+
+def upload_stream_unbounded(request):
+    return request.stream.read()  # DOS001
+
+
+def upload_data_unbounded(request):
+    return request.data  # DOS001

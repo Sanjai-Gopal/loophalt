@@ -351,3 +351,12 @@ def render_markup_literal_format():
 def render_markup_commented(user_input):
     # A Markup call on user_input would be XSS005: sink in a comment is inert.
     return "ok"
+
+
+# --- Issue #916: DOS001-safe bounded Flask body read ---
+def upload_bounded(request):
+    chunk = request.stream.read(8192)  # DOS001-safe: explicit length
+    return chunk
+
+
+# A request.get_data() call named only in a comment is inert text.

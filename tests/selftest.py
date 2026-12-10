@@ -336,7 +336,7 @@ EXPECTED = {
                    "CSRF001", "UPL001", "REDOS001", "REDOS002", "JWT001", "JWT002", "TLS002",
                    "CRY005", "LOG001", "LOG002", "LDAP001", "HDR001", "XSS006",
                    "CRY003", "CRY004", "XPATH001", "CRY006", "EXTRACT001", "SSH001", "ASSERT001",
-                   "CLEAR001", "CRY007", "SEC007", "EXC001", "MASS001", "LIB001", "DISP001", "XSS005"},
+                   "CLEAR001", "CRY007", "SEC007", "EXC001", "MASS001", "LIB001", "DISP001", "XSS005", "DOS001"},
     "py_suppress_next.py": {"EVAL001", "SEC001"},
     "mktemp_vuln.py": {"PATH003"},
     "tf_vuln.tf": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006", "TF001", "TF002", "TF003", "TF004", },
@@ -364,7 +364,7 @@ EXPECTED = {
                    "CMP001", "REDIR002", "XXE002", "XSS005", "DESER002",
                    "HDR002", "CSRF001"},
     "v2_vuln.py": {"SSTI001", "COOKIE001", "TLS003", "CORS002", "CRLF001",
-                   "CMP001", "DESER002"},
+                   "CMP001", "DESER002", "DOS001"},
     "v2_vuln.php": {"SSTI001", "COOKIE001", "TLS003", "CORS002", "CRLF001",
                     "CMP001", "RAND004", "HDR001"},
     "v2_vuln.go": {"SSTI001", "CORS002", "CMP001", "XSS005", "HDR002"},
@@ -453,7 +453,7 @@ PINNED_MATRIX = {
     ("CSRF001", "php"), ("CSRF001", "py"), ("CSRF001", "rs"), ("CSRF002", "rb"), ("DBG001", "go"), ("DBG001", "js"),    ("DBG001", "php"), ("DBG001", "py"), ("DBG001", "rb"), ("DBG001", "cs"), ("DESER001", "js"), ("DESER001", "php"), ("DESER001", "py"), ("DESER001", "cs"),
     ("DESER002", "js"), ("DESER002", "py"), ("DESER003", "rb"), ("DESER004", "cs"),
     ("DISP001", "cs"), ("DISP001", "go"), ("DISP001", "php"), ("DISP001", "py"), ("DISP001", "rb"), ("DOCK001", "docker"), ("DOCK002", "docker"),
-    ("DOCK003", "docker"), ("DOCK004", "docker"), ("DOCK005", "docker"), ("DOS001", "go"), ("PLG001", "go"),
+    ("DOCK003", "docker"), ("DOCK004", "docker"), ("DOCK005", "docker"), ("DOS001", "go"), ("DOS001", "py"), ("PLG001", "go"),
     ("ERR001", "go"), ("ERR001", "js"), ("ERR001", "php"), ("ERR001", "py"), ("ERR001", "rb"),
     ("EVAL001", "go"), ("EVAL001", "js"), ("EVAL001", "php"), ("EVAL001", "py"),
     ("EVAL002", "js"), ("EVAL003", "php"), ("EVAL004", "rb"), ("EVAL005", "js"),
@@ -3320,6 +3320,87 @@ class TestFixtures(unittest.TestCase):
             if want:
                 self.assertEqual(found[0].severity, "medium",
                                  "DOS001 must be medium")
+
+    def test_dos001_python_flask_body_read(self):
+        """DOS001 (issue #916): Flask request.get_data(),
+        request.stream.read() with no length and request.data fire
+        when no MAX_CONTENT_LENGTH is configured, while a configured
+        cap (config dict, config.update, config class), a bounded
+        read(n), commented-out or quoted sink text and lookalike
+        attributes stay silent. A cap set to None is Flask's
+        no-limit default and still fires."""
+        cases = [
+            # the issue's snippet
+            ("from flask import request\n"
+             "def up():\n"
+             "    data = request.get_data()\n"
+             "    return str(len(data))\n", 1),
+            ("def up(request):\n"
+             "    return request.stream.read()\n", 1),
+            ("def up(request):\n"
+             "    return request.stream.read(-1)\n", 1),
+            ("def up(request):\n"
+             "    return request.data\n", 1),
+            ("def up(request):\n"
+             "    return request.get_data(cache=False)\n", 1),
+            # None is the no-limit default, not a cap
+            ("app.config['MAX_CONTENT_LENGTH'] = None\n"
+             "def up(request):\n"
+             "    return request.get_data()\n", 1),
+            # a commented-out cap configures nothing
+            ("# app.config['MAX_CONTENT_LENGTH'] = 1024\n"
+             "def up(request):\n"
+             "    return request.get_data()\n", 1),
+            # configured caps, in the three common spellings
+            ("app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024\n"
+             "def up(request):\n"
+             "    return request.get_data(), request.data, "
+             "request.stream.read()\n", 0),
+            ("app.config.update(MAX_CONTENT_LENGTH=1024)\n"
+             "def up(request):\n"
+             "    return request.get_data()\n", 0),
+            ("class Config:\n"
+             "    MAX_CONTENT_LENGTH = 1024\n"
+             "def up(request):\n"
+             "    return request.data\n", 0),
+            # bounded stream reads
+            ("def up(request):\n"
+             "    return request.stream.read(8192)\n", 0),
+            ("def up(request, n):\n"
+             "    return request.stream.read(n)\n", 0),
+            ("def up(request):\n"
+             "    return request.stream.read(size=8192)\n", 0),
+            # commented-out and quoted sink text is inert
+            ("def up(request):\n"
+             "    # return request.get_data()\n"
+             "    return 'request.data'\n", 0),
+            # lookalikes are not body reads
+            ("def up(request):\n"
+             "    return request.dataframe, request.args.get('q')\n",
+             0),
+        ]
+        for src, want in cases:
+            findings = self._scan_source(src, ".py")
+            found = [f for f in findings if f["rule_id"] == "DOS001"]
+            self.assertEqual(
+                len(found), want,
+                f"DOS001 expected {want} hit(s), got {len(found)} "
+                f"for:\n{src}")
+            if want:
+                self.assertEqual(found[0]["severity"], "medium",
+                                 "DOS001 must be medium")
+        # Fixture lines marked DOS001 must fire on their own line.
+        _code, findings = scan(os.path.join(FIX, "py_vuln.py"))
+        hits = {f["line"] for f in findings if f["rule_id"] == "DOS001"}
+        with open(os.path.join(FIX, "py_vuln.py"), encoding="utf-8") as fh:
+            lines = fh.readlines()
+        expected_lines = {
+            i for i, line in enumerate(lines, 1)
+            if line.rstrip().endswith("# DOS001")
+        }
+        self.assertTrue(expected_lines.issubset(hits),
+                        f"DOS001 missing from fixture lines "
+                        f"{sorted(expected_lines - hits)}")
 
     def test_csrf001_go(self):
         """Issue #79: CSRF001 Go port — a served Go app that registers
