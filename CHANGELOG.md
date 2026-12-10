@@ -40,6 +40,17 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   fixtures extended and covered by selftest; `scan --rules` lists
   DISP001 with `rb,php,py,go,cs`; `CACHE_VERSION` 91.
 
+- **HDR002 ported to Ruby (fixes #854)** — a Rails controller
+  setting `response.headers["Strict-Transport-Security"] = "max-age=60"`,
+  `response.headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline'"`
+  or `headers["X-Frame-Options"] = "ALLOWALL"` now fires HDR002
+  (medium, CWE-693). A strong HSTS max-age, a CSP without
+  'unsafe-inline'/'unsafe-eval', and X-Frame-Options DENY/SAMEORIGIN
+  stay silent, as does a `headers[...]` assignment in a file that is
+  not a Rails controller and a header value held in a variable. Ruby
+  fixtures extended and covered by selftest; `scan --rules` lists
+  HDR002 with `js,py,go,php,rb`; `CACHE_VERSION` 101.
+
 - **CLEAR001 ported to Rust (fixes #840)** — `FtpStream::connect(...)`
   (the `ftp` / `suppaftp` crates, including fully-qualified
   `suppaftp::FtpStream::connect(...)`) now fires CLEAR001 (medium,
