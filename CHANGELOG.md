@@ -99,6 +99,17 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   selftest; `scan --rules` lists CRY007 with `js,py,cs,php,go,rb,rs`;
   `CACHE_VERSION` 82.
 
+- **XSS005 ported to C# (fixes #848)** — `@Html.Raw(tainted)` /
+  `Html.Raw(...)` in `.cs` files and Razor views (`.cshtml` /
+  `.razor`, now scanned as C#) now fire XSS005 (high, CWE-79) when
+  the argument is dynamic (tainted, a direct request source,
+  an interpolation, or a concatenation). A literal string marked
+  raw, a value encoded first (`HtmlEncode(...)` /
+  `HtmlEncoder.Default.Encode(...)`), and a sink named only in a
+  comment stay silent. C# and Razor fixtures extended and covered
+  by selftest; `scan --rules` lists XSS005 with `js,go,py,rb,cs`;
+  `CACHE_VERSION` 92.
+
 
 - **XSS005 ported to Ruby (fixes #847)** — `raw(tainted)` /
   `tainted.html_safe` in `.rb` and ERB templates (including ERB
