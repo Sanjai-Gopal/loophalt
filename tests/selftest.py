@@ -1579,12 +1579,14 @@ class TestFixtures(unittest.TestCase):
         # findings from the issue #723 fixture lines, plus the seven
         # DISP001 (high) findings from the issue #359 fixture lines,
         # plus the eight high findings (four XSS005, four XSS006) from
-        # the issue #849 fixture lines.
-        self.assertEqual(len(lines), 113)
+        # the issue #849 fixture lines, plus the four DOS001 (medium)
+        # findings from the issue #916 port (three new fixture lines
+        # and the pre-existing request.data line).
+        self.assertEqual(len(lines), 117)
         errors = [l for l in lines if l.startswith("::error ")]
         warnings = [l for l in lines if l.startswith("::warning ")]
         self.assertEqual(len(errors), 81)
-        self.assertEqual(len(warnings), 32)
+        self.assertEqual(len(warnings), 36)
         for line in lines:
             self.assertRegex(
                 line,
@@ -12706,12 +12708,13 @@ class TestCache(unittest.TestCase):
         (issue #835), and to 89 when ASSERT001 was ported to C#
         (issue #851), and to 90 when
         CLEAR001 was ported to Rust (issue #840), and to 91 when DISP001 was ported to C#
-        (issue #846), and to 92 when XSS005 was ported to C#
-        (issue #848); the version-3 rejection behaviour is unchanged."""
+        (issue #846), to 92 when XSS005 was ported to C#
+        (issue #848), and to 93 when DOS001 was ported to Python
+        (issue #916); the version-3 rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 92,
-                         "CACHE_VERSION must be 92 after the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 93,
+                         "CACHE_VERSION must be 93 after the DOS001 Python port (issue #916) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "
