@@ -295,3 +295,27 @@ fn cry005_safe(key: &GenericArray<u8, U16>, iv: &GenericArray<u8, U16>) {
     let _ = note;
     let _ = (_ok1, _ok2, _ok3);
 }
+
+// MASS001 clean (issue #915): a dedicated CreateUserRequest DTO
+// mapped field-by-field, a deny_unknown_fields model, a read-only
+// binding, and a config-file parse all stay silent.
+async fn mass_create_user_safe(Json(req): Json<CreateUserRequest>) {
+    let user = User { name: req.name, is_admin: false };
+    db.insert(user).await;
+}
+
+#[serde(deny_unknown_fields)]
+struct StrictProfile { name: String, is_admin: bool }
+
+async fn mass_create_profile_safe(Json(profile): Json<StrictProfile>) {
+    db.insert(profile).await;
+}
+
+async fn mass_read_only(Json(user): Json<User>) {
+    println!("{}", user.name);
+}
+
+async fn mass_config_safe() {
+    let cfg: Config = serde_json::from_str(include_str!("config.json")).unwrap();
+    db.insert(cfg).await;
+}
