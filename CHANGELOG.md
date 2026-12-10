@@ -17,7 +17,7 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   (Flask's no-limit default) still fires, as does commented-out
   config. Python fixtures extended and covered by selftest (405 of
   418 supported pairs pinned); `scan --rules` lists DOS001 with
-  `go,py`; `CACHE_VERSION` 93.
+  `go,py`; `CACHE_VERSION` 111.
 
 - **DISP001 ported to C# (fixes #846)** — `Type.GetMethod(...)`
   now fires DISP001 (high, CWE-470) when the method name is user

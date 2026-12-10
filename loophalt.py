@@ -323,10 +323,10 @@ CACHE_VERSION = 91
 # silent Html.Raw() calls wrapping dynamic values are now reported and
 # caches need rescanning.
 CACHE_VERSION = 92
-# v93: DOS001 now checks Python files (issue #916), so previously
+# v111: DOS001 now checks Python files (issue #916), so previously
 # silent Flask request-body reads with no MAX_CONTENT_LENGTH are now
 # reported and caches need rescanning.
-CACHE_VERSION = 93
+CACHE_VERSION = 111
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
