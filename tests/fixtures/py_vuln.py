@@ -494,3 +494,16 @@ def upload_stream_unbounded(request):
 
 def upload_data_unbounded(request):
     return request.data  # DOS001
+
+# --- Issue #927: SES001 ported to Python (Django session fixation) ---
+def login_view(request):
+    user = authenticate(request, username=request.POST["u"], password=request.POST["p"])
+    request.session["user_id"] = user.id  # SES001
+    return user
+
+
+def login_view_two_step(request):
+    user = authenticate(request, username=request.POST["u"], password=request.POST["p"])
+    if user is not None:
+        request.session["_auth_user_id"] = str(user.pk)  # SES001
+    return user

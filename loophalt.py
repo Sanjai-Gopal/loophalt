@@ -361,6 +361,11 @@ CACHE_VERSION = 114
 # SSH.NET HostKeyReceived handlers that set CanTrust = true
 # unconditionally are now reported.
 CACHE_VERSION = 115
+# v121: SES001 now checks Python files (issue #927), so previously silent
+# hand-rolled Django logins that write request.session[...] after
+# authenticate() without cycle_key()/flush() are now reported and caches
+# need rescanning.
+CACHE_VERSION = 121
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -16255,23 +16260,116 @@ _SES001_FIX = ("Never accept a client-supplied session ID: enable "
 
 _SES001_SINK = re.compile(r"(?<![\w$>:])session_id\s*\(")
 
+# SES001, Python half (issue #927). Django's auth.login() rotates the
+# session key, but a hand-rolled login that writes the identity into
+# request.session[...] after authenticate() keeps the pre-login session ID
+# valid — the same fixation hole the PHP branch reports (CWE-384).
+_SES001_PY_AUTHENTICATE = re.compile(r"\bauthenticate\s*\(")
+_SES001_PY_SESSION_WRITE = re.compile(
+    r"(?<![\w$])session\s*\[[^\]\n]+\]\s*=(?!=)")
+_SES001_PY_ROTATE = re.compile(
+    r"(?<![\w$])session\s*\.\s*(?:cycle_key|flush)\s*\(")
+_SES001_PY_LOGIN = re.compile(r"\blogin\s*\(\s*request\b")
+
+_SES001_PY_WHY = ("django.contrib.auth.login() rotates the session key, "
+                  "but a hand-rolled login that stores the identity in "
+                  "request.session[...] without calling cycle_key() (or "
+                  "flush()) first keeps the pre-login session ID valid. An "
+                  "attacker who plants a session ID and then gets the victim "
+                  "to log in owns the authenticated session (CWE-384).")
+_SES001_PY_FIX = ("Call django.contrib.auth.login(request, user), or call "
+                  "request.session.cycle_key() before writing the identity, "
+                  "so the session key changes at login.")
+
+
+def _ses001_py(ctx):
+    """Line numbers (1-based) of Python logins that never rotate the key.
+
+    Fires on the request.session[...] identity write when the enclosing
+    function calls authenticate() and never calls cycle_key(), flush() or
+    auth.login(request, ...). Any of those anywhere in the function makes
+    the shape safe, so a login that rotates the key before or after the
+    write stays silent, as does a commented-out write. An authenticate()
+    call outside a def is not a login view and is skipped.
+
+    The ctx.hit() call lives in rule_SES001 so the rule metadata reader
+    sees both variants; this helper only finds the lines.
+    """
+    # Most files never call authenticate(); the span scan is only worth it
+    # when one does.
+    has_authenticate = False
+    for line in ctx.lines:
+        cut = _py_comment_at(line)
+        if _SES001_PY_AUTHENTICATE.search(
+                line if cut is None else line[:cut]):
+            has_authenticate = True
+            break
+    if not has_authenticate:
+        return []
+    spans = _function_spans(ctx.lines, "py")
+    if not spans:
+        return []
+    lines = []
+    seen = set()
+    for idx, raw in enumerate(ctx.lines):
+        cut = _py_comment_at(raw)
+        if cut is not None:
+            raw = raw[:cut]
+        if not _SES001_PY_AUTHENTICATE.search(raw):
+            continue
+        # Innermost enclosing def: a nested helper is judged by its own body.
+        span = None
+        for _name, start, end, _params in spans:
+            if start <= idx <= end and (
+                    span is None or end - start < span[1] - span[0]):
+                span = (start, end)
+        if span is None:
+            continue
+        start, end = span
+        rotated = False
+        write_at = None
+        for j in range(start, end + 1):
+            code = ctx.lines[j]
+            cut = _py_comment_at(code)
+            if cut is not None:
+                code = code[:cut]
+            if not code.strip():
+                continue
+            if (_SES001_PY_ROTATE.search(code)
+                    or _SES001_PY_LOGIN.search(code)):
+                rotated = True
+            elif (write_at is None and j > idx
+                    and _SES001_PY_SESSION_WRITE.search(code)):
+                write_at = j
+        if rotated or write_at is None or write_at in seen:
+            continue
+        seen.add(write_at)
+        lines.append(write_at + 1)
+    return lines
+
 
 def rule_SES001(ctx):
-    """PHP session fixation: session_id() with user-controlled input.
-
-    Flags session_id(<tainted>) — a superglobal, or a variable assigned
-    from one, passed as the session ID — at medium (CWE-384). A literal
-    argument, a bare session_id() getter call, and session_regenerate_id()
-    stay silent, as does a variable of unknown origin with no taint
-    visible in this file (a v1 precision choice: it may be
-    server-generated, so it is not flagged without evidence).
-    Method/static calls ($obj->session_id(), Foo::session_id()) and
-    variable-function calls ($session_id(...)) are not the global
-    function and stay silent, as are sinks named only in a comment or
-    a string.
-    """
+    """PHP session fixation: session_id() with user-controlled input;
+    Python: a manual Django login (authenticate() then request.session[...])
+    that never rotates the session key."""
+    if ctx.lang == "py":
+        return [ctx.hit(
+            "SES001", "medium",
+            "Manual session login without session-key rotation (Python)",
+            lineno, _SES001_PY_WHY, _SES001_PY_FIX)
+            for lineno in _ses001_py(ctx)]
     if ctx.lang != "php":
         return []
+    # PHP half: session_id(<tainted>) — a superglobal, or a variable assigned
+    # from one, passed as the session ID — fires at medium (CWE-384). A
+    # literal argument, a bare session_id() getter call, and
+    # session_regenerate_id() stay silent, as does a variable of unknown
+    # origin with no taint visible in this file (a v1 precision choice: it
+    # may be server-generated, so it is not flagged without evidence).
+    # Method/static calls ($obj->session_id(), Foo::session_id()) and
+    # variable-function calls ($session_id(...)) are not the global
+    # function and stay silent, as are sinks named only in a comment or
+    # a string.
     out = []
     for i, line in enumerate(ctx.lines, 1):
         # Comment stripping comes first, so a sink named only in a
@@ -20650,7 +20748,7 @@ RULES = [
     ("KUB003", ("yaml",), rule_KUB003),
     ("KUB004", ("yaml",), rule_KUB004),
     ("XPATH001", ("js", "py", "php", "rb", "cs", "rs"), rule_XPATH001),
-    ("SES001", ("php",), rule_SES001),
+    ("SES001", ("php", "py"), rule_SES001),
 
 ]
 
