@@ -69,9 +69,26 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   `app.config.update(...)` or a config class), a bounded
   `request.stream.read(n)` stays silent, and a cap set to `None`
   (Flask's no-limit default) still fires, as does commented-out
-  config. Python fixtures extended and covered by selftest (407 of
-  420 supported pairs pinned); `scan --rules` lists DOS001 with
+  config. Python fixtures extended and covered by selftest (408 of
+  421 supported pairs pinned); `scan --rules` lists DOS001 with
   `go,py`; `CACHE_VERSION` 111.
+
+- **LIB002 added for Rust (fixes #859)** — `libloading::Library::new(...)`
+  now fires LIB002 (high, CWE-829) when the library path is user
+  input: a caller-supplied parameter, a tainted variable
+  (`std::env::args()`), a `format!`/concatenation build, or a user
+  name joined onto a fixed directory (which can still traverse out
+  of it). Loading a shared object runs its initializers immediately,
+  so a user-controlled path is arbitrary native code execution — the
+  Rust counterpart of Go `plugin.Open` (PLG001) and Python
+  `ctypes.CDLL` (LIB001). A literal path, a fixed name resolved
+  against a fixed plugin directory, and a match-allowlisted name
+  stay silent, as does a sink named only in a comment or string; the
+  file must use `libloading` first, and aliased imports
+  (`use libloading::Library as Lib`) are covered. Rust fixtures
+  extended and covered by selftest (414 of 427 supported pairs pinned);
+  `scan --rules` lists LIB002
+  with `rs`; `CACHE_VERSION` 134.
 
 - **MASS001 ported to Rust (fixes #915)** — axum
   `Json(user): Json<User>` / actix `web::Json<User>` handler

@@ -18,7 +18,7 @@ This project is tested with BrowserStack.
 **Loophalt** is a zero-dependency static security scanner that finds the holes
 in your code — hardcoded secrets, SQL injection, XSS, command injection, weak
 crypto and more — across **JavaScript/TypeScript, Python, Go, PHP, Ruby, Rust, C#
-and Dockerfiles, plus Terraform and Kubernetes manifests**. 125 rules, taint tracking, SARIF output — one Python file, no dependencies, no network calls.
+and Dockerfiles, plus Terraform and Kubernetes manifests**. 126 rules, taint tracking, SARIF output — one Python file, no dependencies, no network calls.
 It also explains *why* each finding matters, suggests a fix, and can print
 mechanical fix suggestions as diffs without ever touching your files.
 
@@ -415,7 +415,7 @@ Loophalt found 3 issue(s): 1 critical, 2 high, 0 medium
   (no shell). Never concatenate input into a command string.
 ```
 
-## Rules (125)
+## Rules (126)
 The catalogue is also available as JSON — the same fields
 `scan --explain` shows — so docs and tooling need not maintain the
 list by hand:
@@ -530,6 +530,7 @@ That writes one object per rule with `id`, `languages`, `severity`,
 | <a name="rule-timeout001"></a>TIMEOUT001 | medium | Python `requests` / Ruby `HTTParty` / JS `fetch`/`axios` / Rust `reqwest` / C# `HttpClient` call with no `timeout` (can hang forever) |
 | <a name="rule-dos001"></a>DOS001 | medium | Go `io.ReadAll` / `ioutil.ReadAll` on a request body with no size limit — `http.MaxBytesReader` / `io.LimitReader` stay silent; Python Flask `request.get_data()` / `request.stream.read()` / `request.data` with no `MAX_CONTENT_LENGTH` configured — a configured cap or bounded `read(n)` stays silent; C# `Request.Body.CopyToAsync` / `CopyTo` and `StreamReader(Request.Body).ReadToEndAsync` / `ReadToEnd` with no size limit — `[RequestSizeLimit(n)]`, `MaxRequestBodySize` or a `Request.ContentLength` byte-count guard stay silent; JS `req.on('data', ...)` accumulation with no byte-length guard and `express.json()` / `bodyParser` with `limit: Infinity` — a length check that destroys the request or a finite `limit:` stays silent |
 | <a name="rule-plg001"></a>PLG001 | high | Go `plugin.Open` on a user-controlled plugin path — loading a native plugin from a path the user controls runs arbitrary code |
+| <a name="rule-lib002"></a>LIB002 | high | Rust `libloading::Library::new` on a user-controlled library path — loading a native library from a path the user controls runs arbitrary code |
 | <a name="rule-exc001"></a>EXC001 | medium | Exception silently swallowed: Python `except: pass`, JavaScript empty `catch` blocks and `.catch()` handlers, PHP empty `catch` blocks, Go empty `if err != nil {}` blocks, and C# empty `catch` blocks |
 | <a name="rule-assert001"></a>ASSERT001 | medium | `assert` used as runtime validation — Python `assert` (stripped under `-O`), PHP `assert()` (compiled out when `zend.assertions=-1`) and C# `Debug.Assert` / `Trace.Assert` (stripped from Release builds) guarding user input, auth or permissions |
 | <a name="rule-clear001"></a>CLEAR001 | medium | Cleartext FTP/Telnet protocol use |

@@ -383,7 +383,7 @@ EXPECTED = {
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
                    "PATH001", "PATH002", "REDOS001", "PERM001", "BIND001", "HDR001", "CORS001", "CORS002", "JWT002", "COOKIE001", "JWT001", "NOSQL001", "SSRF001", "TIMEOUT001", "CRY007", "CRY004",
-                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001"},
+                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001", "LIB002"},
     "Dockerfile_vuln": {"DOCK001", "DOCK002", "DOCK003", "DOCK004", "DOCK005",
                         "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006"},
     "vue_vuln.vue": {"EVAL001"},
@@ -458,7 +458,7 @@ PINNED_MATRIX = {
     ("CSRF001", "php"), ("CSRF001", "py"), ("CSRF001", "rs"), ("CSRF002", "rb"), ("DBG001", "go"), ("DBG001", "js"),    ("DBG001", "php"), ("DBG001", "py"), ("DBG001", "rb"), ("DBG001", "cs"), ("DESER001", "js"), ("DESER001", "php"), ("DESER001", "py"), ("DESER001", "cs"),
     ("DESER002", "js"), ("DESER002", "py"), ("DESER003", "rb"), ("DESER004", "cs"),
     ("DISP001", "cs"), ("DISP001", "go"), ("DISP001", "php"), ("DISP001", "py"), ("DISP001", "rb"), ("DOCK001", "docker"), ("DOCK002", "docker"),
-    ("DOCK003", "docker"), ("DOCK004", "docker"), ("DOCK005", "docker"), ("DOS001", "go"), ("DOS001", "py"), ("DOS001", "cs"), ("DOS001", "js"), ("PLG001", "go"),
+    ("DOCK003", "docker"), ("DOCK004", "docker"), ("DOCK005", "docker"), ("DOS001", "go"), ("DOS001", "py"), ("DOS001", "cs"), ("DOS001", "js"), ("PLG001", "go"), ("LIB002", "rs"),
     ("ERR001", "go"), ("ERR001", "js"), ("ERR001", "php"), ("ERR001", "py"), ("ERR001", "rb"),
     ("EVAL001", "go"), ("EVAL001", "js"), ("EVAL001", "php"), ("EVAL001", "py"),
     ("EVAL002", "js"), ("EVAL003", "php"), ("EVAL004", "rb"), ("EVAL005", "js"),
@@ -1614,8 +1614,8 @@ class TestFixtures(unittest.TestCase):
         self.assertTrue(results, "SARIF has no results")
         self.assertTrue(all("ruleId" in r for r in results))
         # every rule carries full metadata, not just the ones that fired
-        self.assertEqual(len(rules), 125, "SARIF should list all 125 rules")
-        self.assertEqual(len({r["id"] for r in rules}), 125,
+        self.assertEqual(len(rules), 126, "SARIF should list all 126 rules")
+        self.assertEqual(len({r["id"] for r in rules}), 126,
                          "SARIF rule IDs must be unique")
         for rule in rules:
             with self.subTest(rule=rule["id"]):
@@ -1924,7 +1924,7 @@ class TestFixtures(unittest.TestCase):
         validate_sarif(doc, self)
 
     def test_sarif_zero_findings_full_rules(self):
-        """A clean scan (0 results) still lists all 125 rules with full        descriptions and help links (issue #7), and the empty document
+        """A clean scan (0 results) still lists all 126 rules with full        descriptions and help links (issue #7), and the empty document
         validates — zero results is a valid SARIF document, not a
         defect (Sourcery follow-up to PRs #65/#67)."""
         code, sarif = scan_sarif(os.path.join(FIX, "py_clean.py"))
@@ -1932,7 +1932,7 @@ class TestFixtures(unittest.TestCase):
         rules = sarif["runs"][0]["tool"]["driver"]["rules"]
         self.assertEqual(sarif["runs"][0]["results"], [])
         validate_sarif(sarif, self)
-        self.assertEqual(len(rules), 125)
+        self.assertEqual(len(rules), 126)
         self.assertTrue(all(
             r.get("fullDescription", {}).get("text", "").strip()
             and r.get("help", {}).get("text", "").strip()
@@ -2341,7 +2341,7 @@ class TestFixtures(unittest.TestCase):
             [sys.executable, SCANNER, "scan", "--rules", "."],
             capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("125 rules total", proc.stdout)
+        self.assertIn("126 rules total", proc.stdout)
         total = re.search(r"\b(\d+) rules total\b", proc.stdout)
         self.assertIsNotNone(total, "--rules output has no rule count")
         with open(os.path.join(ROOT, "action.yml"), encoding="utf-8") as fh:
@@ -2682,8 +2682,8 @@ class TestFixtures(unittest.TestCase):
             capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(proc.returncode, 0)
         ids = sorted(set(re.findall(r"\b[A-Z]+\d{3}\b", proc.stdout)))
-        self.assertEqual(len(ids), 125,
-                         "--rules should list 125 rule IDs")
+        self.assertEqual(len(ids), 126,
+                         "--rules should list 126 rule IDs")
         for rid in ids:
             with self.subTest(rule=rid):
                 proc = subprocess.run(
@@ -13097,8 +13097,8 @@ class TestCache(unittest.TestCase):
         (issue #848), to 93 when MASS001 was ported to Rust
         (issue #915), to 101 when HDR002 was ported to Ruby
         (issue #854), to 111 when DOS001 was ported to Python
-        (issue #916), and to 98 when XSS005 was ported to PHP /
-        Laravel Blade (issue #913), and to 99 when HDR002's Ruby
+        (issue #916), to 98 when XSS005 was ported to PHP /
+        Laravel Blade (issue #913), to 99 when HDR002's Ruby
         gate was widened to ActionController::API controllers
         (issue #854 follow-up), and to 112 when PATH003 was ported
         to JavaScript (issue #923), and to 113 when DOS001 was
@@ -13106,12 +13106,14 @@ class TestCache(unittest.TestCase):
         ported to JavaScript (issue #917), and to 115 when SSH001 was
         ported to C# (issue #711), and to 121 when SES001 was ported to
         Python (issue #927), and to 122 when Python taint
-        learned function scope (issue #389); the version-3
+        learned function scope (issue #389), and to 134 when
+        LIB002 was added for Rust (issue #859, version assigned
+        by the maintainer for this PR); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 122,
-                         "CACHE_VERSION must be 122 after Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 134,
+                         "CACHE_VERSION must be 134 after the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "
@@ -18305,6 +18307,145 @@ class TestXpath001Rs(unittest.TestCase):
                  if f.rule_id == "XPATH001"}
         self.assertEqual(fired, marked,
                          f"XPATH001 fixture lines mismatch: "
+                         f"fired {sorted(fired)} vs marked {sorted(marked)}")
+
+
+class TestLib002Rs(unittest.TestCase):
+    """Issue #859: LIB002 Rust libloading::Library::new."""
+
+    def _scan_rs(self, src):
+        sys.path.insert(0, ROOT)
+        import loophalt
+        with tempfile.NamedTemporaryFile(
+                suffix=".rs", mode="w", delete=False) as tmp:
+            tmp.write(src)
+            path = tmp.name
+        try:
+            return [f for f in loophalt.scan_file(path)
+                    if f.rule_id == "LIB002"]
+        finally:
+            os.unlink(path)
+
+    def test_user_controlled_library_paths_flag_high(self):
+        cases = [
+            # The issue's snippet: a caller-supplied path parameter.
+            (
+                "use libloading::Library;\n"
+                "fn load(path: &str) {\n"
+                "    let lib = unsafe { Library::new(path).unwrap() };\n"
+                "}\n"
+            ),
+            # Tainted variable straight into the sink.
+            (
+                "use libloading::Library;\n"
+                "fn f() {\n"
+                "    let p = std::env::args().nth(1).unwrap();\n"
+                "    let l = unsafe { Library::new(&p).unwrap() };\n"
+                "}\n"
+            ),
+            # format!-built and concatenated paths.
+            (
+                "use libloading::Library;\n"
+                "fn f(user: &str) {\n"
+                "    let l = unsafe { Library::new(\n"
+                "        format!(\"/opt/{}.so\", user)).unwrap() };\n"
+                "}\n"
+            ),
+            (
+                "use libloading::Library;\n"
+                "fn f(user: &str) {\n"
+                "    let mut p = String::from(\"/opt/\");\n"
+                "    p.push_str(user);\n"
+                "    let l = unsafe { Library::new(&p).unwrap() };\n"
+                "}\n"
+            ),
+            # A user name joined onto a fixed directory can still
+            # traverse out of it.
+            (
+                "use libloading::Library;\n"
+                "fn f(name: &str) {\n"
+                "    let p = std::path::Path::new(\"/opt/plugins\")"
+                ".join(name);\n"
+                "    let l = unsafe { Library::new(p).unwrap() };\n"
+                "}\n"
+            ),
+            # Aliased import.
+            (
+                "use libloading::Library as Lib;\n"
+                "fn f(p: &str) {\n"
+                "    let l = unsafe { Lib::new(p).unwrap() };\n"
+                "}\n"
+            ),
+        ]
+        for src in cases:
+            hits = self._scan_rs(src)
+            self.assertEqual(len(hits), 1, f"expected 1 LIB002 for:\n{src}")
+            self.assertEqual(hits[0].severity, "high")
+            self.assertEqual(hits[0].cwe, "CWE-829")
+        tainted = self._scan_rs(cases[1])
+        self.assertTrue(tainted[0].taint)
+
+    def test_fixed_library_paths_stay_silent(self):
+        cases = [
+            # Literal, literal variable, fixed-directory join.
+            (
+                "use libloading::Library;\n"
+                "fn f() {\n"
+                "    let l = unsafe { Library::new(\"/opt/a.so\")"
+                ".unwrap() };\n"
+                "    let p = \"/opt/a.so\";\n"
+                "    let l2 = unsafe { Library::new(p).unwrap() };\n"
+                "    let j = std::path::Path::new(\"/opt/plugins\")"
+                ".join(\"a.so\");\n"
+                "    let l3 = unsafe { Library::new(j).unwrap() };\n"
+                "}\n"
+            ),
+            # Match-allowlisted name and one reassigned to a
+            # constant before the sink.
+            (
+                "use libloading::Library;\n"
+                "fn f(name: &str, user: &str) {\n"
+                "    let p = match name {\n"
+                "        \"a\" => \"/opt/a.so\", _ => \"/opt/b.so\" };\n"
+                "    let l = unsafe { Library::new(p).unwrap() };\n"
+                "    let mut r = format!(\"/opt/{}.so\", user);\n"
+                "    r = \"/opt/a.so\".to_string();\n"
+                "    let l2 = unsafe { Library::new(&r).unwrap() };\n"
+                "}\n"
+            ),
+            # A sink named only in a comment or a string.
+            (
+                "use libloading::Library;\n"
+                "fn f(p: &str) {\n"
+                "    // Library::new(p)\n"
+                "    let s = \"Library::new(p)\";\n"
+                "    let l = unsafe { Library::new(\"/opt/a.so\")"
+                ".unwrap() };\n"
+                "}\n"
+            ),
+            # No libloading use in the file: the gate keeps it silent.
+            (
+                "fn f(p: &str) { let l = Library::new(p); }\n"
+            ),
+        ]
+        for src in cases:
+            self.assertEqual(self._scan_rs(src), [],
+                             f"expected no LIB002 for:\n{src}")
+
+    def test_rs_fixture_marked_lines_fire_exactly(self):
+        """Every LIB002-marked line in rs_vuln.rs fires LIB002,
+        and no other line in the fixture does."""
+        sys.path.insert(0, ROOT)
+        import loophalt
+        path = os.path.join(ROOT, "tests", "fixtures", "rs_vuln.rs")
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+        marked = {n for n, line in enumerate(lines, 1)
+                  if "// LIB002" in line}
+        fired = {f.line for f in loophalt.scan_file(path)
+                 if f.rule_id == "LIB002"}
+        self.assertEqual(fired, marked,
+                         f"LIB002 fixture lines mismatch: "
                          f"fired {sorted(fired)} vs marked {sorted(marked)}")
 
 
