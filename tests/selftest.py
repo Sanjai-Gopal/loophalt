@@ -378,7 +378,7 @@ EXPECTED = {
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
                    "PATH001", "PATH002", "REDOS001", "PERM001", "BIND001", "HDR001", "CORS001", "CORS002", "JWT002", "COOKIE001", "JWT001", "NOSQL001", "SSRF001", "TIMEOUT001", "CRY007", "CRY004",
-                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001"},
+                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001"},
     "Dockerfile_vuln": {"DOCK001", "DOCK002", "DOCK003", "DOCK004", "DOCK005",
                         "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006"},
     "vue_vuln.vue": {"EVAL001"},
@@ -467,7 +467,7 @@ PINNED_MATRIX = {
     ("KUB004", "yaml"), ("LDAP001", "js"), ("LDAP001", "php"), ("LDAP001", "py"),
     ("LDAP001", "rb"), ("LDAP001", "cs"), ("LDAP001", "rs"), ("LOG001", "go"), ("LOG001", "js"), ("LOG001", "php"),
     ("LOG001", "py"), ("LOG001", "rb"), ("LOG001", "cs"), ("LOG002", "go"), ("LOG002", "js"), ("LOG002", "php"),
-    ("LOG002", "py"), ("LOG002", "rb"), ("LOG002", "cs"), ("LS001", "js"), ("MASS001", "go"), ("MASS001", "py"), ("MASS001", "rb"), ("MSG001", "js"),
+    ("LOG002", "py"), ("LOG002", "rb"), ("LOG002", "cs"), ("LS001", "js"), ("MASS001", "go"), ("MASS001", "py"), ("MASS001", "rb"), ("MASS001", "rs"), ("MSG001", "js"),
     ("NOSQL001", "cs"), ("NOSQL001", "go"), ("NOSQL001", "js"), ("NOSQL001", "php"), ("NOSQL001", "py"),
     ("PATH001", "go"), ("PATH001", "js"), ("PATH001", "php"), ("PATH001", "py"), ("PATH001", "rb"),
     ("PATH001", "rs"), ("PATH002", "go"), ("PATH002", "js"), ("PATH002", "php"),
@@ -7950,6 +7950,85 @@ class TestFixtures(unittest.TestCase):
             {f["severity"] for f in findings
              if f["rule_id"] == "MASS001"}, {"high"})
 
+    def test_mass001_rust_mass_assignment(self):
+        """MASS001 (issue #915): axum Json<Model> / actix
+        web::Json<Model> bindings and serde_json::from_str of the
+        body into a model fire when the bound value is persisted;
+        a CreateUserRequest DTO mapped field-by-field, a
+        deny_unknown_fields model, a read-only binding, a
+        config-file parse, and a binding named only in a comment
+        or a string stay silent."""
+        code = (
+            "async fn create(Json(user): Json<User>) { db.insert(user).await; }\n"  # 1 MASS001
+            "async fn create_dto(Json(req): Json<CreateUserRequest>) {\n"           # 2 silent
+            "    let user = User { name: req.name, is_admin: false };\n"
+            "    db.insert(user).await;\n"
+            "}\n"
+            "async fn update(payload: web::Json<Account>) {\n"                      # 6 MASS001
+            "    repo.save(&payload.0).await;\n"
+            "}\n"
+            "async fn read_only(Json(user): Json<User>) {\n"                        # 9 silent
+            "    println!(\"{}\", user.name);\n"
+            "}\n"
+            "#[serde(deny_unknown_fields)]\n"
+            "struct Profile { name: String, is_admin: bool }\n"
+            "async fn create_profile(Json(profile): Json<Profile>) {\n"             # 14 silent
+            "    db.insert(profile).await;\n"
+            "}\n"
+            "async fn from_body(body: String) {\n"
+            "    let account: Account = serde_json::from_str(&body).unwrap();\n"    # 18 MASS001
+            "    db.update(account).await;\n"
+            "}\n"
+            "async fn from_config() {\n"
+            "    let cfg: Config = serde_json::from_str(include_str!(\"config.json\")).unwrap();\n"  # 22 silent
+            "    db.insert(cfg).await;\n"
+            "}\n"
+            "// async fn commented(Json(user): Json<User>) { db.insert(user).await; }\n"  # 25 silent
+            "async fn alias(Json(user): Json<models::User>) {\n"                    # 26 MASS001
+            "    let u = user.clone();\n"
+            "    diesel::insert_into(users::table).values(&u).execute(conn);\n"
+            "}\n"
+            "async fn multiline(\n"
+            "    Json(mut member): Json<Member>,\n"                                 # 31 MASS001
+            ") {\n"
+            "    member.save(&db).await;\n"
+            "}\n"
+        )
+        findings = self._scan_source(code, ".rs")
+        by_key = {(f["rule_id"], f["line"]): f for f in findings}
+        for ln in (1, 6, 18, 26, 31):
+            self.assertIn(("MASS001", ln), by_key,
+                          f"MASS001 line {ln} missing")
+            self.assertEqual(by_key[("MASS001", ln)]["severity"], "high")
+        self.assertIn("request body",
+                      by_key[("MASS001", 1)]["taint_flow"])
+        for ln in (2, 9, 14, 22, 25):
+            self.assertNotIn(("MASS001", ln), by_key,
+                             f"line {ln}: safe counterpart flagged")
+
+    def test_rs_mass001_fixture_lines(self):
+        """Issue #915: every MASS001-marked line in rs_vuln.rs fires
+        MASS001 (high), and no other line in the fixture does."""
+        _code, findings = scan(os.path.join(FIX, "rs_vuln.rs"))
+        mass_lines = {f["line"] for f in findings
+                      if f["rule_id"] == "MASS001"}
+        with open(os.path.join(FIX, "rs_vuln.rs"),
+                  encoding="utf-8") as fh:
+            lines = fh.readlines()
+        expected_lines = {
+            i for i, line in enumerate(lines, 1)
+            if "// MASS001" in line
+            and not line.lstrip().startswith("// MASS001 (")
+        }
+        self.assertEqual(
+            mass_lines, expected_lines,
+            "MASS001 fixture lines mismatch: "
+            f"missing {sorted(expected_lines - mass_lines)}, "
+            f"extra {sorted(mass_lines - expected_lines)}")
+        self.assertEqual(
+            {f["severity"] for f in findings
+             if f["rule_id"] == "MASS001"}, {"high"})
+
     def test_eval007_ruby_require_load(self):
         """EVAL007 (issue #367): Ruby require / require_relative / load
         with a user-controlled path fires; literal paths, constant
@@ -12626,11 +12705,12 @@ class TestCache(unittest.TestCase):
         (issue #851), and to 90 when
         CLEAR001 was ported to Rust (issue #840), and to 91 when DISP001 was ported to C#
         (issue #846), and to 92 when XSS005 was ported to C#
-        (issue #848); the version-3 rejection behaviour is unchanged."""
+        (issue #848), and to 93 when MASS001 was ported to Rust
+        (issue #915); the version-3 rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 92,
-                         "CACHE_VERSION must be 92 after the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 93,
+                         "CACHE_VERSION must be 93 after the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "
