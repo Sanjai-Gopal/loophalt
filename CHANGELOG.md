@@ -98,6 +98,20 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   lists CRY005 with `js,py,php,go,cs,rs`; `CACHE_VERSION` 86.
 
 
+- **XSS005 ported to PHP (fixes #913)** — Laravel Blade's unescaped
+  `{!! ... !!}` output on user input now fires XSS005 (high, CWE-79):
+  `$request->input('name')`, `$request->query/get/post/cookie/header/
+  all/...`, bare `$request->name`, the `request('x')` /
+  `request()->input(...)` helpers, `Request::input(...)` /
+  `Input::get(...)` / `Route::input(...)`, the superglobals
+  (`$_GET`/`$_POST`/`$_REQUEST`/`$_COOKIE`/`$_SERVER`), and variables
+  tainted from them — including `"<p>$name</p>"` interpolation. The
+  escaped `{{ ... }}` form, literal HTML strings, `e()` /
+  `htmlspecialchars()` / `htmlentities()` wrapping, Blade comments, PHP
+  comments, and `@{!! ... !!}` stay silent; `strip_tags()` is not an
+  escaper. PHP and Blade fixtures extended and covered by selftest;
+  `scan --rules` lists XSS005 with `js,go,py,rb,php`; `CACHE_VERSION`
+  98.
 - **EVAL007 (fixes #367)** — new rule: Ruby `require` / `require_relative` / `load` with a user-controlled path now fire EVAL007 (critical, CWE-706) — a tainted variable (`plugin = params[:plugin]; require plugin`), a direct source (`require params[:plugin]`), or live `#{...}` interpolation of user input (`load "lib/#{params[:file]}.rb"`) — while literal paths (`require "json"`, `load "lib/tasks.rake"`) and interpolation of constants stay silent. Ruby fixtures extended and covered by selftest; 125 rules total.
 
 - **SQLI001–SQLI004 stop flagging scalar-cast values (fixes #903)** —

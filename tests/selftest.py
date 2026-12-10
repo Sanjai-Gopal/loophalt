@@ -355,7 +355,8 @@ EXPECTED = {
                      "REDOS001", "REDOS002", "TLS002", "CRY005", "LOG001", "LOG002", "LDAP001",
                      "RAND004", "JWT001", "JWT002", "NOSQL001", "ERR001", "CORS001", "DBG001",
                      "CRY003", "CRY004", "SEC003", "SEC004", "PATH002", "XPATH001", "CRY006",
-                     "DISP001", "ASSERT001", "HDR001", "CLEAR001", "AUTH001", "EXC001", "CSRF001", "SES001"},
+                     "DISP001", "ASSERT001", "HDR001", "CLEAR001", "AUTH001", "EXC001", "CSRF001", "SES001", "XSS005"},
+    "blade_vuln.blade.php": {"XSS005"},
     "mail_php.php": {"CRLF002"},
     "hdr002_vuln.php": {"HDR002", "SEC002"},
     "mixed_vuln.py": {"SEC003", "SEC004", "SEC005", "PATH002", "CORS001",
@@ -390,7 +391,7 @@ EXPECTED["php_vuln.phtml"] = EXPECTED["php_vuln.php"]
 
 CLEAN = ["py_concat_clean.py", "php_concat_clean.php",
          "js_clean.js", "ts_clean.ts", "ts_clean.mts", "php_clean.phtml", "py_clean.py", "go_clean.go",
-         "php_clean.php", "all_clean.js", "v2_clean.js", "v2_clean.py",
+         "php_clean.php", "blade_clean.blade.php", "all_clean.js", "v2_clean.js", "v2_clean.py",
          "v2_clean.php", "v2_clean.go", "mktemp_clean.py",
          "go_text_template_clean.go", "ruby_clean.rb", "ruby_clean.erb",
          "ruby_redirect_clean.rb", "tf_clean.tf", "k8s_clean.yaml",
@@ -504,7 +505,7 @@ PINNED_MATRIX = {
     ("TLS005", "cs"), ("TMO001", "go"), ("UPL001", "cs"), ("UPL001", "go"), ("UPL001", "js"),
     ("UPL001", "php"), ("UPL001", "py"), ("UPL001", "rb"), ("XPATH001", "js"), ("XPATH001", "php"),
     ("XPATH001", "py"), ("XPATH001", "rb"), ("XSS001", "js"), ("XSS002", "js"), ("XSS003", "js"),
-    ("XSS004", "php"), ("XSS005", "cs"), ("XSS005", "go"), ("XSS005", "js"), ("XSS005", "py"), ("XSS005", "rb"), ("XSS006", "py"),
+    ("XSS004", "php"), ("XSS005", "cs"), ("XSS005", "go"), ("XSS005", "js"), ("XSS005", "php"), ("XSS005", "py"), ("XSS005", "rb"), ("XSS006", "py"),
     ("XSS007", "rb"), ("XSS008", "cs"), ("XXE001", "php"), ("XXE001", "py"), ("XXE002", "js"),
     ("ZIP001", "go"), ("ZIP001", "js"), ("ZIP001", "php"), ("ZIP001", "py"),
     ("ZIP001", "rb"), ("ZIP001", "cs"),
@@ -12881,12 +12882,14 @@ class TestCache(unittest.TestCase):
         (issue #846), to 92 when XSS005 was ported to C#
         (issue #848), to 93 when MASS001 was ported to Rust
         (issue #915), to 101 when HDR002 was ported to Ruby
-        (issue #854), and to 111 when DOS001 was ported to Python
-        (issue #916); the version-3 rejection behaviour is unchanged."""
+        (issue #854), to 111 when DOS001 was ported to Python
+        (issue #916), and to 98 when XSS005 was ported to PHP /
+        Laravel Blade (issue #913); the version-3
+        rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 111,
-                         "CACHE_VERSION must be 111 after the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 98,
+                         "CACHE_VERSION must be 98 after the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "
@@ -18785,6 +18788,137 @@ class TestXss005CSharp(unittest.TestCase):
                "        var ok = 1;\n"
                "    }\n}\n")
         self.assertEqual(self._scan(src, ".cs"), [])
+
+
+
+class TestIssue913Xss005PhpBlade(unittest.TestCase):
+    """Issue #913: XSS005 PHP / Laravel Blade unescaped output."""
+
+    def _scan_php(self, src, suffix=".blade.php"):
+        sys.path.insert(0, ROOT)
+        import loophalt
+        with tempfile.NamedTemporaryFile(
+                suffix=suffix, mode="w", delete=False) as tmp:
+            tmp.write(src)
+            path = tmp.name
+        try:
+            return [f for f in loophalt.scan_file(path)
+                    if f.rule_id == "XSS005"]
+        finally:
+            os.unlink(path)
+
+    def test_direct_request_sources_fire_high(self):
+        cases = [
+            "<div>{!! $request->input('name') !!}</div>\n",
+            "<div>{!! $request->name !!}</div>\n",
+            "<div>{!! $request->query('page') !!}</div>\n",
+            "<div>{!! $request->get('q') !!}</div>\n",
+            "<div>{!! $_GET['q'] !!}</div>\n",
+            "<div>{!! $_POST['q'] !!}</div>\n",
+            "<div>{!! $_SERVER['REQUEST_URI'] !!}</div>\n",
+            "<div>{!! request('q') !!}</div>\n",
+            "<div>{!! request()->input('q') !!}</div>\n",
+            "<div>{!! Request::input('q') !!}</div>\n",
+            "<div>{!! Input::get('q') !!}</div>\n",
+            "<div>{!! Route::input('user') !!}</div>\n",
+            "<div>{!! strip_tags($request->input('bio')) !!}</div>\n",
+        ]
+        for src in cases:
+            hits = self._scan_php(src)
+            self.assertEqual(len(hits), 1,
+                             f"expected 1 XSS005 for:\n{src}")
+            self.assertEqual(hits[0].severity, "high")
+            self.assertEqual(hits[0].line, 1)
+
+    def test_tainted_variable_and_interpolation_fire(self):
+        cases = [
+            "<?php $n = $_GET['n']; ?>\n<div>{!! $n !!}</div>\n",
+            "<?php $n = $_POST['n']; ?>\n<div>{!! $n !!}</div>\n",
+            '<?php $n = $_GET[\'n\']; ?>\n'
+            '<div>{!! "<p>$n</p>" !!}</div>\n',
+            '<?php $n = $_GET[\'n\']; ?>\n'
+            '<div>{!! "<p>{$n}</p>" !!}</div>\n',
+            "<div>{!!\n    $request->input('name')\n!!}</div>\n",
+        ]
+        for src in cases:
+            hits = self._scan_php(src)
+            self.assertEqual(len(hits), 1,
+                             f"expected 1 XSS005 for:\n{src}")
+            self.assertEqual(hits[0].severity, "high")
+        self.assertEqual(self._scan_php(cases[-1])[0].line, 1,
+                         "a multi-line directive is reported where it opens")
+
+    def test_escaped_literal_and_comment_forms_stay_silent(self):
+        clean = (
+            "<div>{{ $name }}</div>\n"
+            "<div>{{ $request->input('name') }}</div>\n"
+            "<div>{!! '<b>static</b>' !!}</div>\n"
+            '<div>{!! "<b>x</b>" !!}</div>\n'
+            "<div>{!! 'a' . 'b' !!}</div>\n"
+            "<div>{!! e($request->input('n')) !!}</div>\n"
+            "<div>{!! htmlspecialchars($_GET['n'], ENT_QUOTES) !!}</div>\n"
+            "<div>{!! htmlentities($request->input('n')) !!}</div>\n"
+            "{{-- {!! $request->input('x') !!} --}}\n"
+            "{{--\n{!! $_GET['x'] !!}\n--}}\n"
+            "<div>@{!! $request->input('x') !!}</div>\n"
+            "<div>{!! $trustedHtml !!}</div>\n"
+            "<?php // {!! $request->input('x') !!} ?>\n"
+            "<?php /* {!! $_GET['x'] !!} */ ?>\n"
+            '<?php $note = "{!! $request->input(\'x\') !!}"; ?>\n'
+        )
+        self.assertEqual(self._scan_php(clean), [],
+                         "escaped/literal/comment Blade forms stay silent")
+
+    def test_php_suffix_also_scans(self):
+        hits = self._scan_php(
+            "<div>{!! $request->input('name') !!}</div>\n", ".php")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].severity, "high")
+
+    def test_php_fixture_lines(self):
+        """Every XSS005-marked {!! line in the PHP fixtures fires
+        XSS005, and no other line in them does."""
+        for name in ("php_vuln.php", "php_vuln.phtml"):
+            _code, findings = scan(os.path.join(FIX, name))
+            hit_lines = {f["line"] for f in findings
+                         if f["rule_id"] == "XSS005"}
+            with open(os.path.join(FIX, name), encoding="utf-8") as fh:
+                lines = fh.readlines()
+            expected_lines = {
+                i for i, line in enumerate(lines, 1)
+                if "{!!" in line and "XSS005" in line
+            }
+            self.assertEqual(
+                hit_lines, expected_lines,
+                f"{name}: XSS005 fixture lines mismatch: "
+                f"missing {sorted(expected_lines - hit_lines)}, "
+                f"extra {sorted(hit_lines - expected_lines)}")
+            self.assertEqual(
+                {f["severity"] for f in findings
+                 if f["rule_id"] == "XSS005"}, {"high"})
+
+    def test_blade_fixture_lines(self):
+        """Every XSS005-marked {!! line in blade_vuln.blade.php fires
+        XSS005, and no other line in it does."""
+        name = "blade_vuln.blade.php"
+        _code, findings = scan(os.path.join(FIX, name))
+        hit_lines = {f["line"] for f in findings
+                     if f["rule_id"] == "XSS005"}
+        with open(os.path.join(FIX, name), encoding="utf-8") as fh:
+            lines = fh.readlines()
+        expected_lines = {
+            i for i, line in enumerate(lines, 1)
+            if "{!!" in line and "XSS005" in line
+        }
+        self.assertEqual(
+            hit_lines, expected_lines,
+            f"{name}: XSS005 fixture lines mismatch: "
+            f"missing {sorted(expected_lines - hit_lines)}, "
+            f"extra {sorted(hit_lines - expected_lines)}")
+        self.assertEqual(
+            {f["severity"] for f in findings
+             if f["rule_id"] == "XSS005"}, {"high"})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
