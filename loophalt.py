@@ -370,6 +370,11 @@ CACHE_VERSION = 121
 # same-named local no longer taints the module-level variable and
 # caches need rescanning.
 CACHE_VERSION = 122
+# v134: LIB002 now checks Rust files (issue #859), so previously silent
+# libloading::Library::new calls on a user-controlled path are now
+# reported and caches need rescanning. Version 134 assigned by the
+# maintainer for this PR, on top of the Python taint scope fix's 122.
+CACHE_VERSION = 134
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -19907,6 +19912,360 @@ def rule_PLG001(ctx):
     return out
 
 
+_RS_LIB002_GATE_RE = re.compile(r"\blibloading\b")
+_RS_LIB002_ALIAS_RE = re.compile(
+    r"\buse\s+libloading\s*::\s*(?:os\s*::\s*(?:unix|windows)\s*::\s*)?"
+    r"Library\s+as\s+([A-Za-z_]\w*)")
+
+
+def rule_LIB002(ctx):
+    """Rust libloading::Library::new on a user-controlled path (#859).
+
+    Library::new() loads a shared object and runs its initializers
+    immediately, so a library path that comes from the caller, the
+    request, or a string built from one is arbitrary native code
+    execution — the Rust counterpart of Go plugin.Open (PLG001) and
+    Python ctypes.CDLL (LIB001). A literal path, a name resolved
+    against a fixed plugin directory, or a match-allowlisted name is
+    a normal deployment detail. The file must use libloading first,
+    mirroring the sxd-xpath gate in _xpath_rs, so an unrelated
+    `Library::new` elsewhere never counts.
+    """
+    out = []
+    rs_code = [_code_line(l, "rs") for l in ctx.lines]
+    if not any(_RS_LIB002_GATE_RE.search(l) for l in rs_code):
+        return out
+    sink_pats = [
+        r"(?:\blibloading\s*::\s*)?"
+        r"(?:os\s*::\s*(?:unix|windows)\s*::\s*)?Library\s*::\s*new"]
+    for cl in rs_code:
+        for m in _RS_LIB002_ALIAS_RE.finditer(cl):
+            sink_pats.append(r"\b" + re.escape(m.group(1))
+                             + r"\s*::\s*new")
+
+    # Function parameters by line: a path handed to the function is
+    # caller-controlled, which for a native-code sink is the same
+    # exposure as a tainted value (the issue's snippet loads a
+    # `path: &str` parameter). Extractor patterns (`Path(name): ..`)
+    # name the inner binding.
+    params_at = {}
+    joined = "\n".join(rs_code)
+    for m in re.finditer(r"\bfn\s+[A-Za-z_]\w*\s*(?:<[^()]*>)?\s*\(",
+                         joined):
+        depth = 0
+        end = None
+        for pos in range(m.end() - 1, len(joined)):
+            if joined[pos] == "(":
+                depth += 1
+            elif joined[pos] == ")":
+                depth -= 1
+                if depth == 0:
+                    end = pos
+                    break
+        if end is None:
+            continue
+        lineno = joined.count("\n", 0, m.start()) + 1
+        names = params_at.setdefault(lineno, set())
+        for part in _split_top_level_args(joined[m.end():end]):
+            part = part.strip()
+            if not part or part in ("self", "&self", "mut self",
+                                    "&mut self"):
+                continue
+            inner = re.match(
+                r"(?:[A-Za-z_]\w*\s*\(\s*(?:mut\s+)?([A-Za-z_]\w*)"
+                r"\s*\))\s*:", part)
+            if inner:
+                names.add(inner.group(1))
+                continue
+            named = re.match(r"(?:mut\s+)?([A-Za-z_]\w*)\s*:", part)
+            if named:
+                names.add(named.group(1))
+    for lineno, cl in enumerate(rs_code, 1):
+        for m in re.finditer(r"\|([^|]*)\|", cl):
+            for part in _split_top_level_args(m.group(1)):
+                named = re.match(
+                    r"\s*(?:mut\s+)?([A-Za-z_]\w*)\s*:", part)
+                if named:
+                    params_at.setdefault(lineno, set()).add(
+                        named.group(1))
+
+    def unwrap(text):
+        """Strip & / parens / content-preserving views and wrappers
+        (Path::new(x), PathBuf::from(x), x.as_os_str(), ...) down to
+        the value that chooses the path."""
+        t = text.strip().rstrip(";").strip()
+        for _ in range(8):
+            t = t.lstrip("&").strip()
+            if t.startswith("*"):
+                t = t[1:].strip()
+            while t.startswith("(") and t.endswith(")"):
+                depth = 0
+                wraps = True
+                stripped = _strip_strings(t)
+                for pos, ch in enumerate(stripped):
+                    if ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth -= 1
+                        if depth == 0 and pos < len(stripped) - 1:
+                            wraps = False
+                            break
+                if not wraps or depth != 0:
+                    break
+                t = t[1:-1].strip().lstrip("&").strip()
+            m_wrap = re.match(
+                r"^(?:Path|PathBuf|OsStr|OsString|String)\s*::\s*"
+                r"(?:new|from)\s*\((.*)\)$", t, re.S)
+            if m_wrap:
+                t = m_wrap.group(1).strip()
+                continue
+            m_view = re.match(
+                r"^(.*)\.\s*(?:as_str|as_ref|as_os_str|as_path|clone|"
+                r"to_string|to_owned|to_str)\s*\(\s*\)$", t, re.S)
+            if m_view and _strip_strings(m_view.group(1)).count("(") == \
+                    _strip_strings(m_view.group(1)).count(")"):
+                t = m_view.group(1).strip()
+                continue
+            break
+        return t
+
+    def match_fixed(text, literal_vars):
+        """True for a match whose every arm yields a fixed string —
+        the allowlist shape (`"a" => "/opt/a.so", _ => "/opt/b.so"`)."""
+        if "match" not in text:
+            return False
+        arms = re.findall(r"=>\s*([^,{};]+)", text)
+        return bool(arms) and all(fixed_expr(a, literal_vars)
+                                  for a in arms)
+
+    def format_fixed(text, literal_vars):
+        """True for format!/concat! over fixed parts only."""
+        m = re.match(r"(?:format|concat)!\s*\((.*)\)$", text.strip(),
+                     re.S)
+        if not m:
+            return False
+        parts = _split_top_level_args(m.group(1))
+        return bool(parts) and all(fixed_expr(part, literal_vars)
+                                   for part in parts)
+
+    def fixed_expr(text, literal_vars):
+        """True if text is a fixed path: a literal, a literal-only
+        build, a variable holding one, a match-allowlisted name, or a
+        fixed name resolved against a fixed directory."""
+        if text is None:
+            return False
+        t = unwrap(text)
+        if re.fullmatch(r"[A-Za-z_]\w*", t):
+            return t in literal_vars
+        if re.fullmatch(r"'(?:\\.|[^'\\])'", t):
+            return True
+        if match_fixed(t, literal_vars) or format_fixed(t, literal_vars):
+            return True
+        join_at = -1
+        for jm in re.finditer(r"\.join\s*\(", t):
+            if not _in_string(t, jm.start(), "rs"):
+                join_at = jm.start()
+        if join_at > 0:
+            base, rest = t[:join_at], t[join_at + 6:]
+            rest = rest.lstrip()
+            if rest.startswith("("):
+                rest = rest[1:]
+            if rest.rstrip().endswith(")"):
+                return (fixed_expr(base, literal_vars)
+                        and fixed_expr(rest.rstrip()[:-1], literal_vars))
+        fixed = re.sub(r"\.(?:to_string|to_owned)\s*\(\s*\)", "", t)
+        return ((is_string_literal(t) and is_single_string_literal(t))
+                or _RS_XPATH_RAW_STR_RE.match(t) is not None
+                or _fixed_string_expression(fixed, "rs"))
+
+    def dynamic_expr(text, built, literal_vars):
+        """True if text builds its path at run time: an interpolating
+        format! with a non-fixed argument, a concatenation with a
+        non-fixed part, or a variable built that way."""
+        t = unwrap(text)
+        if re.fullmatch(r"[A-Za-z_]\w*", t):
+            return t in built
+        if "format!" in t:
+            return not format_fixed(t, literal_vars)
+        if re.search(r'"\s*\+\s*|\+\s*"|'
+                     r'\.(?:to_string|to_owned)\s*\(\s*\)\s*\+', t):
+            return not fixed_expr(t, literal_vars)
+        return False
+
+    def state_asof(lineno, sink_start):
+        """(built, literal_vars, param_vars) at the sink.
+
+        Replays parameters, assignments and string mutations in
+        order, mirroring _xpath_rs: a built or caller-supplied value
+        stays flagged through copies and wrappers, a reassignment to
+        a fixed path clears it, and appending a literal changes
+        nothing. The sink line counts only up to the sink.
+        """
+        built = set()
+        literal_vars = set()
+        param_vars = set()
+        upto = rs_code[:lineno - 1] + [rs_code[lineno - 1][:sink_start]]
+        for idx, code in enumerate(upto, 1):
+            param_vars |= params_at.get(idx, set())
+            # Every assignment on the line, in order (several
+            # statements can share a line); each RHS ends at its
+            # top-level semicolon.
+            assigns = []
+            for pat in ASSIGN_PATTERNS["rs"]:
+                pos = 0
+                while True:
+                    m = pat.search(code, pos)
+                    if m is None:
+                        break
+                    if _in_string(code, m.start(), "rs"):
+                        pos = m.start() + 1
+                        continue
+                    rhs = m.group(2)
+                    depth = 0
+                    cut = len(rhs)
+                    for cpos, ch in enumerate(rhs):
+                        if _in_string(rhs, cpos, "rs"):
+                            continue
+                        if ch in "([{":
+                            depth += 1
+                        elif ch in ")]}":
+                            depth -= 1
+                        elif ch == ";" and depth <= 0:
+                            cut = cpos
+                            break
+                    assigns.append((m.start(), m.start(2),
+                                    m.group(1), rhs[:cut]))
+                    # The patterns' RHS is greedy; resume after this
+                    # statement so a second assignment on the same
+                    # line is still seen.
+                    pos = m.start(2) + cut + 1
+            assigns.sort(key=lambda a: a[0])
+            seen_rhs = set()
+            for _start, rhs_start, var, rhs in assigns:
+                if rhs_start in seen_rhs:
+                    continue
+                seen_rhs.add(rhs_start)
+                core = unwrap(rhs)
+                if "match" in rhs:
+                    # Arms may sit on the following lines; gather
+                    # them so a match-allowlist reads as fixed.
+                    block = rhs
+                    for extra in rs_code[idx:idx + 6]:
+                        block += " " + extra
+                        if "};" in extra:
+                            break
+                    if match_fixed(block, literal_vars):
+                        literal_vars.add(var)
+                        built.discard(var)
+                        param_vars.discard(var)
+                        continue
+                if fixed_expr(rhs, literal_vars):
+                    literal_vars.add(var)
+                    built.discard(var)
+                    param_vars.discard(var)
+                elif dynamic_expr(rhs, built, literal_vars) \
+                        or _rs_rhs_built(rhs) \
+                        or any(ctx.flow(rhs, idx)):
+                    # A tainted RHS (env::args joined into a path,
+                    # say) taints the variable it lands in.
+                    built.add(var)
+                    literal_vars.discard(var)
+                    param_vars.discard(var)
+                elif (re.fullmatch(r"[A-Za-z_]\w*", core)
+                        and core in param_vars) or any(
+                            re.search(r"\b" + re.escape(v) + r"\b",
+                                      _strip_strings(rhs))
+                            for v in param_vars):
+                    # Caller-supplied input propagates through
+                    # copies, wrappers and joins alike.
+                    param_vars.add(var)
+                    built.discard(var)
+                    literal_vars.discard(var)
+                else:
+                    built.discard(var)
+                    literal_vars.discard(var)
+                    param_vars.discard(var)
+            for m in re.finditer(
+                    r"\b([A-Za-z_]\w*)\s*\.\s*push(?:_str)?\s*\(",
+                    code):
+                args = call_args(code[m.start():], r"\bpush(?:_str)?",
+                                 lang="rs")
+                if args is not None and not fixed_expr(
+                        _first_arg(args), literal_vars):
+                    built.add(m.group(1))
+                    literal_vars.discard(m.group(1))
+                    param_vars.discard(m.group(1))
+            for m in re.finditer(
+                    r"\b([A-Za-z_]\w*)\s*\+=\s*([^;]+);", code):
+                if not fixed_expr(m.group(2), literal_vars):
+                    built.add(m.group(1))
+                    literal_vars.discard(m.group(1))
+                    param_vars.discard(m.group(1))
+            for m in re.finditer(r"\bwrite(?:ln)?!\s*\(", code):
+                args = call_args(code[m.start():], r"\bwrite(?:ln)?!",
+                                 lang="rs")
+                if args is None:
+                    continue
+                parts = _split_top_level_args(args)
+                if len(parts) < 2:
+                    continue
+                target = parts[0].strip().lstrip("&").strip()
+                target = target.removeprefix("mut ").strip()
+                if re.fullmatch(r"[A-Za-z_]\w*", target) and (
+                        "{" in parts[1]
+                        or not fixed_expr(parts[1], literal_vars)):
+                    built.add(target)
+                    literal_vars.discard(target)
+                    param_vars.discard(target)
+        return built, literal_vars, param_vars
+
+    hit_lines = set()
+    for i, code in enumerate(rs_code, 1):
+        for pat in sink_pats:
+            if i in hit_lines:
+                break
+            sink_starts = [m.start() for m in re.finditer(pat, code)
+                           if not _in_string(code, m.start(), "rs")]
+            if not sink_starts:
+                continue
+            for args in _iter_call_args(ctx.lines, i, pat):
+                expr = _first_arg(args)
+                if expr is None or not expr.strip():
+                    continue
+                built, literal_vars, param_vars = state_asof(
+                    i, sink_starts[0])
+                if fixed_expr(expr, literal_vars):
+                    continue
+                core = unwrap(expr)
+                taint_var, taint_src = ctx.flow(expr, i)
+                param_hit = (
+                    (re.fullmatch(r"[A-Za-z_]\w*", core) is not None
+                     and core in param_vars)
+                    or any(re.search(r"\b" + re.escape(v) + r"\b",
+                                     _strip_strings(expr))
+                           for v in param_vars))
+                if not (taint_var or taint_src or param_hit
+                        or dynamic_expr(expr, built, literal_vars)):
+                    continue
+                out.append(ctx.hit(
+                    "LIB002", "high",
+                    "Native library loaded from a user-controlled "
+                    "path (Rust)", i,
+                    "libloading::Library::new() loads a shared object "
+                    "and runs its initializers immediately with the "
+                    "process's privileges — a library path the user "
+                    "controls is arbitrary native code execution "
+                    "(CWE-829).",
+                    "Load only libraries from a fixed, allowlisted "
+                    "directory: resolve the requested name against a "
+                    "hardcoded list and reject anything else.",
+                    taint=_taint_note(taint_var, taint_src,
+                                      "Library::new")))
+                hit_lines.add(i)
+                break
+    return out
+
+
 # JS trivia (whitespace and comments) and an empty block made only of it.
 _JS_TRIVIA = r"(?:\s|//[^\n]*|/\*[\s\S]*?\*/)*"
 _JS_EMPTY_BLOCK = r"\{" + _JS_TRIVIA + r"\}"
@@ -20778,7 +21137,7 @@ def rule_EXTRACT001(ctx):
 
 
 # ---------------------------------------------------------------------------
-# Rule registry — 125 rules
+# Rule registry — 126 rules
 
 # ---------------------------------------------------------------------------
 
@@ -20892,6 +21251,7 @@ RULES = [
     ("TIMEOUT001", ("py", "rb", "js", "rs", "cs"), rule_TIMEOUT001),
     ("DOS001", ("go", "py", "cs", "js"), rule_DOS001),
     ("PLG001", ("go",), rule_PLG001),
+    ("LIB002", ("rs",), rule_LIB002),
     ("EXC001", ("py", "js", "php", "go", "cs"), rule_EXC001),
     ("ASSERT001", ("py", "php", "cs"), rule_ASSERT001),
     ("CLEAR001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CLEAR001),
@@ -20947,6 +21307,8 @@ RULE_CWE = {
     "DOS001": "CWE-400",
     # Native plugin loaded from a user-controlled path (CWE-829).
     "PLG001": "CWE-829",
+    # Native library loaded from a user-controlled path (CWE-829).
+    "LIB002": "CWE-829",
     # Go HTTP server with no timeouts (CWE-400).
     "TMO001": "CWE-400",
     # assert as validation (CWE-617); cleartext protocols (CWE-319);
@@ -21439,7 +21801,7 @@ def _load_all_rule_meta():
     order. The rule functions stay the single source of truth — the
     literals are re-read from this file's AST — but the file is parsed
     a single time and the result cached, so emitting SARIF (which needs
-    all 125 rules, fired or not) stays fast. Returns {} when the file
+    all 126 rules, fired or not) stays fast. Returns {} when the file
     cannot be read.
     """
     global _ALL_RULE_META

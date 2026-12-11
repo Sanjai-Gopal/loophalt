@@ -393,3 +393,18 @@ async fn mass_alias(Json(user): Json<models::User>) { // MASS001
     let u = user.clone();
     diesel::insert_into(users::table).values(&u).execute(conn);
 }
+
+// Native library from a user-controlled path (issue #859): libloading
+// Library::new over caller-supplied or built paths.
+fn load_user_library(path: &str, user: &str) {
+    let _l1 = unsafe { libloading::Library::new(path).unwrap() }; // LIB002 (param)
+    let name = std::env::args().nth(1).unwrap();
+    let _l2 = unsafe { libloading::Library::new(&name).unwrap() }; // LIB002 (tainted var)
+    let _l3 = unsafe { libloading::Library::new(format!("/opt/plugins/{}.so", user)).unwrap() }; // LIB002 (format!)
+    let p = std::path::Path::new("/opt/plugins").join(user);
+    let _l4 = unsafe { libloading::Library::new(p).unwrap() }; // LIB002 (join user name)
+    let mut built = String::from("/opt/plugins/");
+    built.push_str(user);
+    let _l5 = unsafe { libloading::Library::new(&built).unwrap() }; // LIB002 (push_str build)
+    let _ = (_l1, _l2, _l3, _l4, _l5);
+}
