@@ -126,6 +126,19 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   session via `ssh2` stay silent. Rust fixtures extended and covered
   by selftest; `scan --rules` lists CLEAR001 with
   `js,py,go,php,rb,cs,rs`; `CACHE_VERSION` 90.
+- **SES001 ported to Python (fixes #927)** — a hand-rolled Django login
+  that calls `authenticate()` and then writes the identity to
+  `request.session[...]` now fires SES001 (medium, CWE-384) when the same
+  function never rotates the key: no `request.session.cycle_key()`, no
+  `request.session.flush()` and no `auth.login(request, ...)` call.
+  Without that rotation the pre-login session ID stays valid, so an
+  attacker who planted it owns the authenticated session.
+  `django.contrib.auth.login()` and a `cycle_key()`/`flush()` before or
+  after the write stay silent, as do a commented-out write, an ordinary
+  session write outside any `authenticate()` function, and an
+  `authenticate()` call outside a `def`. Python fixtures extended on both
+  sides and covered by selftest (the pinned pair is `SES001 py`), and the
+  cache version moves to 121 so existing caches rescan;
 
 - **ASSERT001 ported to C# (fixes #851)** — `Debug.Assert(...)` /
   `Trace.Assert(...)` now fire ASSERT001 (medium, CWE-617) when the

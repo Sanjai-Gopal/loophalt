@@ -360,3 +360,27 @@ def upload_bounded(request):
 
 
 # A request.get_data() call named only in a comment is inert text.
+# --- Issue #927: SES001 safe shapes (Django login) ---
+def login_with_auth_login(request):
+    user = authenticate(request, username=request.POST.get("u"), password=request.POST.get("p"))
+    auth.login(request, user)  # SES001-safe: Django rotates the key
+    return user
+
+
+def login_with_cycle_key(request):
+    user = authenticate(request, username=request.POST.get("u"), password=request.POST.get("p"))
+    request.session.cycle_key()  # SES001-safe: rotate before the write
+    request.session["user_id"] = user.id
+    return user
+
+
+def login_commented_write(request):
+    user = authenticate(request, username=request.POST.get("u"), password=request.POST.get("p"))
+    # request.session["user_id"] = user.id  # SES001-safe: comment is inert
+    return user
+
+
+def store_display_preference(request):
+    # No authenticate() in this function: an ordinary session write.
+    request.session["theme"] = "dark"  # SES001-safe
+    return request
