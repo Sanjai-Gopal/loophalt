@@ -29,6 +29,13 @@ User.where(q2) # safe: %Q without interpolation is constant
 
 eval("1 + 1")
 
+load "lib/tasks.rake"
+require_relative "lib/helper"
+PLUGIN = "json"
+require "plugins/#{PLUGIN}.rb" # safe: interpolation of a constant
+plugin = "json"
+require plugin # safe: literal var
+
 data = JSON.parse(params[:payload])
 doc = YAML.safe_load(params[:yaml])
 oj_literal = Oj.load('{"a":1}') # safe: constant JSON string
@@ -178,6 +185,12 @@ masked = "****" + token[-4..]
 Rails.logger.info("token=#{masked}") # safe: redacted value
 logger.debug("user #{current_user.email} logged in") # safe: identity only
 puts "action: #{action}" # safe: plain action name
+# User input in logs stays clean when sanitised or passed as a
+# separate argument (LOG002, issue #572).
+log_user = params[:username] || 'guest'
+Rails.logger.info("Login attempt for user: %s", log_user) # safe: %-args (known gap)
+log_safe = log_user.gsub(/[\r\n]/, '')
+Rails.logger.info("Login attempt for user: #{log_safe}") # safe: sanitised
 # Zip extraction guarded by a destination-containment check (ZIP001).
 # Zip extraction guarded by a destination-containment check (ZIP001).
 require 'zip'
@@ -302,6 +315,11 @@ class Admin::UsersController < ApplicationController
   end
 end
 
+# --- Issue #712: CRY007 safe counterparts (must stay silent) ---
+strong_hash = BCrypt::Password.create(pw, cost: 12) # CRY007-safe: recommended cost
+default_hash = BCrypt::Password.create(pw) # CRY007-safe: gem default cost (12)
+boundary_hash = BCrypt::Password.create(pw, cost: 10) # CRY007-safe: minimum cost
+var_hash = BCrypt::Password.create(pw, cost: cost) # CRY007-safe: non-numeric cost
 # --- Issue #721: File.open, URI.open, and plain filenames stay silent (CMD008-safe) ---
 File.open("|not_a_shell_pipe", "r")
 URI.open("|not_a_shell_pipe")
@@ -316,4 +334,50 @@ if Rack::Utils.secure_compare(api_key, request.headers['X-Api-Key'])
 end
 if count == limit # safe: non-secret comparison
   puts "done"
+end
+
+# --- Issue #719: SEC007 safe counterparts (must stay silent) ---
+sec007_headers = { "Authorization" => "Bearer #{api_token}" }
+Net::HTTP.get(URI("https://api.example.com/items"), sec007_headers) # SEC007-safe: credential in header, not URL
+HTTParty.get("https://api.example.com/items?page=2", timeout: 10) # SEC007-safe: non-sensitive query param
+RestClient.post("https://api.example.com/login", { password: pw }) # SEC007-safe: credential in POST body
+Faraday.get("https://api.example.com/health") # SEC007-safe: no credential parameter
+# HTTParty.get("https://api.example.com/items?token=<redacted>") # SEC007-safe: commented out
+
+# Rails cookies with HttpOnly, Secure and SameSite all set stay silent.
+cookies[:session] = { value: token, httponly: true, secure: true, same_site: :lax }
+cookies.signed[:auth] = { value: token, httponly: true, secure: true, same_site: :lax }
+# Plain cookie reads are not writes and stay silent (issue #209).
+token = cookies[:session]
+if cookies[:remember]
+  puts 'remember me'
+end
+session_id = cookies.encrypted[:token]
+cookies.delete(:session)
+
+# Literal strings marked safe and escape()-wrapped values stay silent (XSS005).
+raw("<b>hi</b>") # safe: literal string marked safe
+"<b>hi</b>".html_safe # safe: literal string marked safe
+raw(escape(params[:name])) # safe: escaped first
+escape(params[:name]).html_safe # safe: escaped first
+# raw(params[:x]) in a comment must stay silent
+example = "raw(params[:x])" # safe: sink named inside a string
+
+# --- Issue #854: strong security-header values stay silent (HDR002-safe) ---
+class HeadersController < ApplicationController
+  before_action :set_headers
+
+  def set_headers
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains" # HDR002-safe: one-year max-age
+    response.headers["Content-Security-Policy"] = "default-src 'self'" # HDR002-safe: no unsafe-* directives
+    headers["X-Frame-Options"] = "DENY" # HDR002-safe: DENY
+  end
+end
+
+# --- Issue #854 follow-up: API controller, strong values silent (HDR002-safe) ---
+class ApiSecureHeadersController < ActionController::API
+  def set_headers
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains" # HDR002-safe: one-year max-age
+    response.headers["X-Frame-Options"] = "DENY" # HDR002-safe: DENY
+  end
 end

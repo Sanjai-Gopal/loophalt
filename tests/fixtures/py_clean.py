@@ -1,4 +1,5 @@
 # Fixture: clean Python — the scanner must report ZERO findings here.
+import logging
 import os
 import shlex
 import subprocess
@@ -45,6 +46,12 @@ def get_order(oid):
     cursor.execute("SELECT * FROM orders WHERE id = %s", (oid,))
 
 
+# Issue #903: a scalar cast makes the value inert for SQLI002.
+def get_item_cast(request):
+    n = int(request.args.get('n'))
+    cursor.execute("SELECT * FROM t WHERE id = " + str(n))  # SQLI002-safe: int() cast
+
+
 @app.route('/run')
 def run():
     subprocess.run(["/usr/bin/ping", "-c1", "example.com"], shell=False)
@@ -58,6 +65,15 @@ def run_quoted():
     os.system(shlex.quote(user))
     subprocess.run("ls " + shlex.quote(user), shell=True)
     cmd = "ls " + shlex.quote(user)
+    os.system(cmd)
+    return "ok"
+
+
+@app.route('/run-fixed')
+def run_fixed():
+    # A variable holding only a string literal is a fixed command,
+    # not user input (issue #391): no CMD002.
+    cmd = "ls -la"
     os.system(cmd)
     return "ok"
 
@@ -176,6 +192,19 @@ safe_markup = Markup("<b>static</b>")  # XSS006-safe: literal string
 def show_name_safe(request):
     name = request.args.get('name')
     return mark_safe(escape(name))  # XSS006-safe: escaped before mark_safe
+
+
+# --- Issue #572: LOG002-safe log shapes — %-args, structured field,
+# sanitised value and allowlist-validated value stay silent ---
+def log_login_safe(request):
+    username = request.form["username"]
+    logging.info("Login attempt for user: %s", username)  # LOG002-safe: %-args
+    logging.info("login", extra={"user": username})  # LOG002-safe: structured field
+    safe = username.replace("\n", "")
+    logging.info("Login attempt for user: " + safe)  # LOG002-safe: sanitised
+    if not re.match(r"^[a-z0-9_]+$", username):
+        raise ValueError("bad username")
+    logging.info("Login attempt for user: " + username)  # LOG002-safe: validated
 
 
 def tpl_safe(request):
@@ -312,3 +341,57 @@ def dispatch_literal_named(obj, request):
     # A literal that merely spells a tainted variable's name is inert text.
     method = request.args.get("method")  # tainted
     return getattr(obj, "method")  # DISP001-safe: literal, not the variable
+
+
+def render_markup_static():
+    return Markup("<b>static</b>")  # XSS005-safe: literal string marked safe
+
+
+def render_markup_escaped(user_input):
+    return Markup(escape(user_input))  # XSS005-safe: escaped first
+
+
+def render_markup_escaped_format(user_input):
+    return Markup("<b>{}</b>").format(escape(user_input))  # XSS005-safe: escaped arg
+
+
+def render_markup_literal_format():
+    return Markup("<b>{}</b>").format("static")  # XSS005-safe: literal format arg
+
+
+def render_markup_commented(user_input):
+    # A Markup call on user_input would be XSS005: sink in a comment is inert.
+    return "ok"
+
+
+# --- Issue #916: DOS001-safe bounded Flask body read ---
+def upload_bounded(request):
+    chunk = request.stream.read(8192)  # DOS001-safe: explicit length
+    return chunk
+
+
+# A request.get_data() call named only in a comment is inert text.
+# --- Issue #927: SES001 safe shapes (Django login) ---
+def login_with_auth_login(request):
+    user = authenticate(request, username=request.POST.get("u"), password=request.POST.get("p"))
+    auth.login(request, user)  # SES001-safe: Django rotates the key
+    return user
+
+
+def login_with_cycle_key(request):
+    user = authenticate(request, username=request.POST.get("u"), password=request.POST.get("p"))
+    request.session.cycle_key()  # SES001-safe: rotate before the write
+    request.session["user_id"] = user.id
+    return user
+
+
+def login_commented_write(request):
+    user = authenticate(request, username=request.POST.get("u"), password=request.POST.get("p"))
+    # request.session["user_id"] = user.id  # SES001-safe: comment is inert
+    return user
+
+
+def store_display_preference(request):
+    # No authenticate() in this function: an ordinary session write.
+    request.session["theme"] = "dark"  # SES001-safe
+    return request

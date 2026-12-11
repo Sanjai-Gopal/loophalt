@@ -28,6 +28,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"plugin"
+	"reflect"
 	"regexp"
 	texttemplate "text/template"
 
@@ -135,6 +136,12 @@ func searchUsers(w http.ResponseWriter, r *http.Request) {
 
 func logToken(token string) {
 	log.Printf("user token: %s", token) // LOG001
+}
+
+// Issue #572: LOG002 log injection via unsanitised user input.
+func logLogin(w http.ResponseWriter, r *http.Request) {
+	username := r.FormValue("username") // tainted
+	log.Println("Login attempt for user: " + username) // LOG002
 }
 
 func logUserInput(r *http.Request) {
@@ -468,4 +475,22 @@ func loadPluginFromArgs() {
 func loadPluginConcat() {
 	p, _ := plugin.Open("/opt/plugins/" + os.Args[2]) // PLG001
 	_ = p
+}
+
+// --- Issue #716: DISP001 Go port — reflect MethodByName on user input ---
+type dispSvc struct{}
+
+func (dispSvc) Save()   {}
+func (dispSvc) Delete() {}
+
+func dispHandler(w http.ResponseWriter, r *http.Request) {
+	action := r.FormValue("action")
+	v := reflect.ValueOf(dispSvc{})
+	v.MethodByName(action).Call(nil)                  // DISP001
+	v.MethodByName(r.FormValue("op")).Call(nil)       // DISP001
+	v.MethodByName("Do" + action).Call(nil)           // DISP001
+	name := fmt.Sprintf("Run%s", action)
+	v.MethodByName(name).Call(nil)                    // DISP001
+	m, _ := reflect.TypeOf(dispSvc{}).MethodByName(action) // DISP001
+	_ = m
 }

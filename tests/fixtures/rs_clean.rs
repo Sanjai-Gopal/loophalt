@@ -86,6 +86,14 @@ fn explicit_cors() {
     let _cors = CorsLayer::new().allow_origin("https://app.example.com"); // CORS001-safe
 }
 
+// Issue #782: an explicit origin list combined with credentials stays
+// clean (CORS002-safe) — only a wildcard / reflected origin fires.
+fn explicit_cors_with_credentials() {
+    let _cors = CorsLayer::new()
+        .allow_origin(["https://app.example.com".parse().unwrap()])
+        .allow_credentials(true); // CORS002-safe
+}
+
 fn verify_jwt(token: &str, key: &DecodingKey) {
     let _data = decode::<Claims>(token, key, &Validation::default()); // JWT002-safe
 }
@@ -148,6 +156,14 @@ fn verified_tls() {
     let _connector = TlsConnector::new().unwrap(); // default verification
 }
 
+// TLS002 clean (issue #841): TLS 1.2+ pins stay silent.
+fn modern_tls() {
+    let mut builder = SslConnector::builder(SslMethod::tls()).unwrap();
+    builder.set_min_proto_version(Some(SslVersion::TLS1_2)).unwrap();
+    builder.set_max_proto_version(Some(SslVersion::TLS1_3)).unwrap();
+    let _ctx = builder.build();
+}
+
 struct PinningVerifier;
 
 impl ServerCertVerifier for PinningVerifier {
@@ -198,4 +214,108 @@ async fn ldap_lookup_safe(conn: &mut LdapConn) {
     let (_rs3, _res3) = conn.search("dc=example,dc=com", Scope::Subtree,
         &format!("(objectClass=user)"), vec!["cn"]).await.unwrap(); // LDAP001-safe: format! without interpolation
     let _ = (_rs, _res, _rs2, _res2, _rs3, _res3);
+}
+
+// AUTH001 clean (issue #775): the same /admin route stays silent
+// under an auth layer — chained after the route, before the route,
+// on the method router, on the router variable, via a trailing
+// router layer on a multi-line chain, and via actix wrap.
+fn auth001_routes_safe() {
+    let _ok1 = Router::new().route("/admin/users", get(list_users)).layer(AuthLayer);
+    let _ok2 = Router::new().layer(AuthLayer).route("/admin/users", get(list_users));
+    let _ok3 = Router::new().route("/admin/users", get(list_users).layer(AuthLayer));
+    let app = Router::new().route("/admin/users", get(list_users));
+    let _ok4 = app.layer(AuthLayer);
+    let _ok5 = Router::new()
+        .route("/admin/users", get(list_users))
+        .route("/admin/settings", get(settings))
+        .layer(AuthLayer);
+    let _ok6 = web::scope("/admin").wrap(AuthMiddleware).route("/users", web::get().to(list_users));
+    let _ok7 = Router::new().route("/home", get(list_users));
+    let _ = (_ok1, _ok2, _ok3, _ok4, _ok5, _ok6, _ok7);
+}
+
+// State-changing routes with a defence (issue #773): a token
+// middleware layer covers the axum routes, and a strict same-site
+// session cookie covers the actix route — both stay silent.
+fn state_changing_routes_safe() {
+    let _app = Router::new()
+        .route("/submit", post(submit_form))
+        .layer(CsrfConfig::new());
+    let _actix_submit = App::new().route("/submit", web::post().to(submit_form));
+    let _cookie = Cookie::build("session", "abc")
+        .same_site(SameSite::Strict).http_only(true).secure(true).finish();
+    let _ = (_app, _actix_submit, _cookie);
+}
+
+// CLEAR001 clean (issue #840): FTPS via connect_secure and SFTP via ssh2
+// stay silent — the credentials travel encrypted.
+fn secure_ftp() {
+    let mut ftps = FtpStream::connect_secure("ftp.example.com:21").unwrap(); // CLEAR001-safe: explicit TLS
+    ftps.login("user", "secret").unwrap();
+    let tcp = std::net::TcpStream::connect("example.com:22").unwrap();
+    let mut sess = ssh2::Session::new().unwrap();
+    sess.handshake(&tcp).unwrap();
+    let mut known_hosts = sess.knownhosts().unwrap();
+    known_hosts.read_file("known_hosts").unwrap();
+    let (key, _) = sess.host_key().unwrap();
+    known_hosts.check("example.com", key).unwrap();
+}
+
+// XPath with fixed expressions (issue #837): literal, literal-var,
+// placeholder-free format!, bound-variable and match-allowlisted
+// expressions stay silent, as does one reassigned to a constant.
+fn xpath_fixed_lookup(doc: &sxd_document::dom::Document, user: &str) {
+    let _v = sxd_xpath::evaluate_xpath(doc, "//user[active='true']").unwrap();
+    let expr = "//user[name='alice']";
+    let _v2 = sxd_xpath::evaluate_xpath(doc, expr).unwrap();
+    let _v3 = sxd_xpath::evaluate_xpath(doc, &format!("//user[active='true']")).unwrap();
+    let factory = sxd_xpath::Factory::new();
+    let _e = factory.build("//user[@id=$id]").unwrap();
+    let kind = std::env::args().nth(1).unwrap();
+    let allowed = match kind.as_str() { "admin" => "//admin", _ => "//user" };
+    let _v4 = sxd_xpath::evaluate_xpath(doc, allowed).unwrap();
+    let mut reassigned = format!("//user[name='{}']", user);
+    reassigned = "//user".to_string();
+    let _v5 = sxd_xpath::evaluate_xpath(doc, &reassigned).unwrap();
+    let _ = (_v, _v2, _v3, _e, _v4, _v5);
+}
+
+// CRY005 clean (issue #835): a random IV, a GCM construction, a
+// variable IV, and an ECB sink named only in a comment or a string
+// stay silent.
+fn cry005_safe(key: &GenericArray<u8, U16>, iv: &GenericArray<u8, U16>) {
+    let mut rng_iv = [0u8; 16];
+    OsRng.fill_bytes(&mut rng_iv);
+    let _ok1 = cbc::Encryptor::<Aes256>::new(&key.into(), rng_iv.into());
+    let _ok2 = Aes256Gcm::new(key.into());
+    let _ok3 = cbc::Encryptor::<Aes256>::new(&key.into(), iv.into());
+    // ecb::Encryptor::<Aes256>::new(&key.into()) in a comment is not code
+    let note = "ecb::Encryptor::<Aes256>::new(&key.into()) in a string is not code";
+    let _ = note;
+    let _ = (_ok1, _ok2, _ok3);
+}
+
+// MASS001 clean (issue #915): a dedicated CreateUserRequest DTO
+// mapped field-by-field, a deny_unknown_fields model, a read-only
+// binding, and a config-file parse all stay silent.
+async fn mass_create_user_safe(Json(req): Json<CreateUserRequest>) {
+    let user = User { name: req.name, is_admin: false };
+    db.insert(user).await;
+}
+
+#[serde(deny_unknown_fields)]
+struct StrictProfile { name: String, is_admin: bool }
+
+async fn mass_create_profile_safe(Json(profile): Json<StrictProfile>) {
+    db.insert(profile).await;
+}
+
+async fn mass_read_only(Json(user): Json<User>) {
+    println!("{}", user.name);
+}
+
+async fn mass_config_safe() {
+    let cfg: Config = serde_json::from_str(include_str!("config.json")).unwrap();
+    db.insert(cfg).await;
 }

@@ -58,6 +58,7 @@ Rule IDs are grouped by family:
 | `JWT`     | JWT validation flaws                                         |
 | `KUB`     | Kubernetes manifest misconfiguration                         |
 | `LDAP`    | LDAP injection                                               |
+| `LIB`     | native library loaded from a user-controlled path            |
 | `LOG`     | secrets passed to logging calls                              |
 | `LS`      | secrets stored in browser storage                            |
 | `MASS`    | mass assignment with raw params                              |
@@ -65,6 +66,7 @@ Rule IDs are grouped by family:
 | `NOSQL`   | NoSQL injection                                              |
 | `PATH`    | path traversal / file handling                               |
 | `PERM`    | world-writable file permissions                              |
+| `PLG`     | native plugin loaded from a user-controlled path             |
 | `PPROF`   | Go pprof debug endpoints exposed                             |
 | `PROTO`   | prototype pollution                                          |
 | `RAND`    | insecure randomness                                          |

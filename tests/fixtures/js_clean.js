@@ -25,6 +25,12 @@ app.get('/search', requireAuth, (req, res) => {
   });
 });
 
+// --- Issue #903: scalar-cast values are inert for SQLI001 (must stay silent) ---
+app.get('/item-cast', (req, res) => {
+  const id = Number(req.query.n);
+  db.query("SELECT * FROM t WHERE id = " + id); // SQLI001-safe: Number() cast
+});
+
 app.get('/admin/users', requireAuth, (req, res) => {
   res.json([]);
 });
@@ -88,6 +94,14 @@ function findAlice() {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/; // REDOS001-safe
 
 console.log('server started'); // LOG001-safe: no sensitive values
+
+// Issue #572: LOG002-safe log shapes — %-args and sanitised.
+function logLoginSafe(req) {
+  const loginName = req.query.username; // tainted
+  console.log('Login attempt for user: %s', loginName); // LOG002-safe: %-args
+  const loginSafe = loginName.replace(/\n/g, '');
+  console.log('Login attempt for user: ' + loginSafe); // LOG002-safe: sanitised
+}
 
 // Static code construction — plain literals, must NOT flag (EVAL002/XSS002-safe)
 const staticFn = new Function('return 1 + 1');
@@ -186,3 +200,16 @@ const axios = require('axios');
 fetch("/api/health", { signal: AbortSignal.timeout(5000) }); // safe: timeout signal set
 axios.get("/api/health", { timeout: 5000 }); // safe: timeout set
 axios.post("/api/health", { item: "x" }, { timeout: 5000 }); // safe: timeout set
+
+// --- Issue #917: DOS001 safe counterparts (must stay silent) ---
+app.post('/upload-capped', (req, res) => {
+  let cappedBody = '';
+  req.on('data', (chunk) => {
+    cappedBody += chunk;
+    if (cappedBody.length > 1048576) { req.destroy(); }
+  });
+  req.on('end', () => res.send(cappedBody));
+});
+app.use(express.json({ limit: '100kb' })); // DOS001-safe: finite limit
+app.use(bodyParser.json({ limit: '10kb' })); // DOS001-safe: finite limit
+req.on('data', (chunk) => { uploadSink.write(chunk); }); // streamed, not buffered

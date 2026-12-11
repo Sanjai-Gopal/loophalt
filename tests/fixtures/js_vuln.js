@@ -107,6 +107,11 @@ function debugLogin(password) {
   console.log('login attempt for', password); // LOG001
 }
 
+// Issue #572: LOG002 log injection via unsanitised user input.
+const loginName = req.query.username; // tainted
+console.log('Login attempt for user: ' + loginName); // LOG002 (concatenation)
+console.log(`Login attempt for user: ${loginName}`); // LOG002 (template literal)
+
 function logUserInput(req) {
   const username = req.query.username;
   console.log('Login attempt for user: ' + username); // LOG002
@@ -315,3 +320,13 @@ app.get('/derived', (req, res) => {
   fs.readFile(q); // PATH001 (destructured request object)
   res.send('ok');
 });
+
+// --- Issue #917: DOS001 unbounded JS request-body read ---
+app.post('/upload-raw', (req, res) => {
+  let rawBody = '';
+  req.on('data', (chunk) => { rawBody += chunk; }); // DOS001
+  req.on('end', () => res.send(rawBody));
+});
+const bodyChunks = [];
+request.on('data', (chunk) => { bodyChunks.push(chunk); }); // DOS001
+app.use(express.json({ limit: Infinity })); // DOS001

@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.DirectoryServices;
 using System.IdentityModel.Tokens.Jwt;
 using System.IO;
+using System.IO.Compression;
 using Microsoft.IdentityModel.Tokens;
 using System.Net;
 using System.Net.Http;
@@ -14,6 +15,7 @@ using System.Text;
 using System.Web;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Newtonsoft.Json;
 
 public class Vulnerable
 {
@@ -56,10 +58,36 @@ public class Vulnerable
         Response.Write("Hello, world!"); // safe: literal
         Response.Write(HttpUtility.HtmlEncode(name)); // safe: encoded
 
+        // --- Issue #848: XSS005 Html.Raw escaping bypass (C# / Razor) ---
+        var rawName = Html.Raw(name); // XSS005 (tainted)
+        var rawInterp = Html.Raw($"Hello {name}"); // XSS005 (interpolation)
+        var rawConcat = Html.Raw("Hello " + name); // XSS005 (concatenation)
+        var rawDirect = Html.Raw(Request.Query["bio"]); // XSS005 (direct source)
+        var rawLiteral = Html.Raw("<b>static</b>"); // safe: literal
+        var rawEncoded = Html.Raw(HttpUtility.HtmlEncode(name)); // safe: encoded
+
         var formatter = new BinaryFormatter();
         var obj = formatter.Deserialize(stream); // DESER004 (tainted)
         var data = File.ReadAllBytes("data.bin");
         var obj2 = formatter.Deserialize(new MemoryStream(data)); // DESER004 (dynamic data, medium)
+        // Issue #505: the other unsafe .NET deserializers
+        var obj3 = new NetDataContractSerializer().ReadObject(Request.InputStream); // DESER004 (tainted)
+        var obj4 = new LosFormatter().Deserialize(Request["viewstate"]); // DESER004 (tainted)
+        var soap = new SoapFormatter();
+        var obj5 = soap.Deserialize(stream); // DESER004 (tainted)
+        var obj6 = new LosFormatter().Deserialize("aGVsbG8="); // safe: constant payload
+
+        // Issue #842: Json.NET with TypeNameHandling.All
+        var userJson = Request.Query["json"]; // tainted
+        var settings = new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.All };
+        var deserObj = JsonConvert.DeserializeObject<object>(userJson, settings); // DESER001
+        JsonConvert.DeserializeObject<object>(Request.Query["payload"], settings); // DESER001
+        var payload = File.ReadAllText("data.json");
+        var deserObj3 = JsonConvert.DeserializeObject<object>(payload, settings); // DESER001
+        var deserModel = new User();
+        JsonConvert.PopulateObject(userJson, deserModel, settings); // DESER001
+        var deserObj4 = JsonConvert.DeserializeObject<object>( // DESER001
+            userJson, settings);
 
         var handler = new HttpClientHandler();
         handler.ServerCertificateCustomValidationCallback = (sender, cert, chain, errors) => true; // TLS005
@@ -88,7 +116,6 @@ public class Vulnerable
         var des = DES.Create(); // CRY003
         var tripleDes = TripleDES.Create(); // CRY003
         var sha = SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes("static-pepper")); // safe: SHA-256 of a static string, not a password
-
         // NOSQL001 (issue #473): MongoDB.Driver queries built from user input
         var client = new MongoClient("mongodb://localhost");
         var users = client.GetDatabase("app").GetCollection<User>("users");
@@ -112,6 +139,17 @@ public class Vulnerable
         var privateKey = "-----BEGIN PRIVATE KEY-----"; // SEC003
         var awsAccessKey = "AKIAIOSFODNN7EXAMPLE"; // SEC004
         var apiToken = "Zx9kQ2mV7pL4tR8wB3nF6yH1cJ5dG0sA"; // SEC005
+
+        var uploadPath = Request.Query["archive"]; // tainted
+        var destDir = "/tmp/unpacked";
+        ZipFile.ExtractToDirectory(uploadPath, destDir); // ZIP001
+        using (var archive = ZipFile.OpenRead(uploadPath))
+        {
+            foreach (var entry in archive.Entries)
+            {
+                entry.ExtractToFile(Path.Combine(destDir, entry.FullName)); // ZIP001
+            }
+        }
     }
 
     // SSRF001 (issue #476): HttpClient calls with a user-controlled URL
@@ -309,4 +347,85 @@ public void SetUserHeader(HttpRequest Request, HttpResponse Response)
     Response.Headers.Add("X-User", "Hello " + headerUser); // CRLF001 (concatenated)
     Response.Headers["X-User"] = headerUser; // CRLF001 (indexer)
     Response.Headers.Append("X-User", Request.Query["name"]); // CRLF001 (direct source)
+}
+
+public bool CheckToken(string providedToken, string storedToken, string apiKey, string storedKey)
+{
+    if (providedToken == storedToken) { return true; } // CMP001
+    if (apiKey.Equals(storedKey)) { return true; } // CMP001
+    if (string.Equals(providedToken, storedToken)) { return true; } // CMP001
+    return false;
+}
+// --- Issue #839: PERM001 Everyone granted FullControl via ACL ---
+public void GrantEveryone(string path)
+{
+    var rule = new FileSystemAccessRule("Everyone", FileSystemRights.FullControl, AccessControlType.Allow); // PERM001
+    var usersRule = new FileSystemAccessRule("BUILTIN\\Users", FileSystemRights.Modify, AccessControlType.Allow); // PERM001
+    var worldRule = new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null), FileSystemRights.Write, AccessControlType.Allow); // PERM001
+    var security = new FileSecurity();
+    security.AddAccessRule(rule);
+    File.SetAccessControl(path, security);
+// --- Issue #851: ASSERT001 Debug.Assert / Trace.Assert as runtime validation ---
+public void Transfer(Account account, decimal amount, HttpRequest Request, string currentUser, string token)
+{
+    Debug.Assert(account.Owner == currentUser); // ASSERT001
+    Debug.Assert(Request.Query["role"] == "admin"); // ASSERT001
+    Debug.Assert(token == "expected"); // ASSERT001
+    Trace.Assert(User.Identity.IsAuthenticated); // ASSERT001
+    Debug.Assert(Request.Form["amount"] == amount.ToString()); // ASSERT001
+}
+
+// --- Issue #846: DISP001 dynamic dispatch via reflection (C#) ---
+public object DispatchMethod(HttpRequest Request, object target, object obj, Type type, object value)
+{
+    var methodName = Request.Query["method"]; // tainted
+    var m = target.GetType().GetMethod(methodName); // DISP001
+    var result = m.Invoke(target, null);
+    var direct = type.GetMethod(Request.Query["method"]).Invoke(obj, null); // DISP001 (direct source)
+    var concat = target.GetType().GetMethod("Do" + methodName).Invoke(target, null); // DISP001 (concatenation)
+    var interp = target.GetType().GetMethod($"Run_{methodName}"); // DISP001 (interpolation)
+    var multi = target.GetType().GetMethod( // DISP001 (multi-line call)
+        methodName).Invoke(target, null);
+    var propName = Request.Query["prop"]; // tainted
+    target.GetType().GetProperty(propName).SetValue(target, value); // DISP001 (property set)
+    var fieldName = Request.Query["field"]; // tainted
+    var field = target.GetType().GetField(fieldName); // DISP001 (field set)
+    field.SetValue(target, value);
+    return result;}
+
+// --- Issue #920: DOS001 unbounded Request.Body read (C#) ---
+public async Task UploadBody(HttpRequest Request)
+{
+    using var ms = new MemoryStream();
+    await Request.Body.CopyToAsync(ms); // DOS001
+    var text = await new StreamReader(Request.Body).ReadToEndAsync(); // DOS001
+    var sync = new StreamReader(Request.Body).ReadToEnd(); // DOS001
+    Request.Body.CopyTo(ms); // DOS001
+}
+public async Task UploadBodyReq(HttpRequest req)
+{
+    using var ms2 = new MemoryStream();
+    await req.Body.CopyToAsync(ms2); // DOS001
+    var text2 = await new StreamReader(req.Body).ReadToEndAsync(); // DOS001
+}
+public async Task UploadBodyCtx(HttpContext context)
+{
+    using var ms3 = new MemoryStream();
+    await context.Request.Body.CopyToAsync(ms3); // DOS001
+}
+
+// --- Issue #711: SSH001 SSH.NET host key accepted unconditionally ---
+public void ConnectSshUnverified()
+{
+    var sshClient = new SshClient("example.com", "alice", "password");
+    sshClient.HostKeyReceived += (sender, e) => { e.CanTrust = true; }; // SSH001
+    sshClient.HostKeyReceived += (sender, e) => e.CanTrust = true; // SSH001
+    sshClient.HostKeyReceived += delegate(object sender, HostKeyEventArgs e) { e.CanTrust = true; }; // SSH001
+    sshClient.HostKeyReceived += TrustAnyHostKey; // SSH001
+    sshClient.Connect();
+}
+
+public void TrustAnyHostKey(object sender, HostKeyEventArgs e)
+{
+    e.CanTrust = true;
 }

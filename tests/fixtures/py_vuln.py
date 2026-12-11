@@ -146,6 +146,13 @@ def log_attempt(token):
     app.logger.info("login token: " + token)  # LOG001
 
 
+# --- Issue #572: LOG002 log injection via unsanitised user input ---
+def log_login_attempt(request):
+    username = request.form["username"]  # tainted
+    logging.info("Login attempt for user: " + username)  # LOG002 (concatenation)
+    logging.info(f"Login attempt for user: {username}")  # LOG002 (f-string)
+
+
 def log_user_input(request):
     username = request.form["username"]  # tainted
     app.logger.info("Login attempt for user: " + username)  # LOG002
@@ -468,3 +475,47 @@ def dispatch_dunder(request):
     obj.__setattr__(method, 1)  # DISP001
     get = operator.attrgetter(method)  # DISP001
     return get
+
+
+def render_markup_formatted(user_input):
+    return Markup("<b>{}</b>").format(user_input)  # XSS005 (formatted user data)
+
+
+def render_markup_concat(request):
+    name = request.args.get("name")  # tainted
+    return Markup("<h1>" + name + "</h1>")  # XSS005 (dynamic concatenation)
+
+
+def render_markup_fstring(request):
+    return Markup(f"<p>{request.args.get('q')}</p>")  # XSS005 (f-string)
+
+
+def render_markup_direct(user_input):
+    return markupsafe.Markup(user_input)  # XSS005 (tainted argument)
+
+
+# --- Issue #916: DOS001 ported to Python (Flask body read, no cap) ---
+def upload_unbounded(request):
+    data = request.get_data()  # DOS001
+    return len(data)
+
+
+def upload_stream_unbounded(request):
+    return request.stream.read()  # DOS001
+
+
+def upload_data_unbounded(request):
+    return request.data  # DOS001
+
+# --- Issue #927: SES001 ported to Python (Django session fixation) ---
+def login_view(request):
+    user = authenticate(request, username=request.POST["u"], password=request.POST["p"])
+    request.session["user_id"] = user.id  # SES001
+    return user
+
+
+def login_view_two_step(request):
+    user = authenticate(request, username=request.POST["u"], password=request.POST["p"])
+    if user is not None:
+        request.session["_auth_user_id"] = str(user.pk)  # SES001
+    return user

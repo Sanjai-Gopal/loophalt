@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.DirectoryServices;
 using System.IdentityModel.Tokens.Jwt;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -14,6 +15,7 @@ using System.Web;
 using Microsoft.IdentityModel.Tokens;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Newtonsoft.Json;
 
 public class Clean
 {
@@ -35,6 +37,13 @@ public class Clean
 
         Response.Write("Hello, world!");
         Response.Write(HttpUtility.HtmlEncode(name));
+
+        // XSS005-safe (issue #848): a literal marked raw, and a value
+        // encoded first, stay silent.
+        var rawLiteral = Html.Raw("<b>static</b>");
+        var rawEncoded = Html.Raw(HttpUtility.HtmlEncode(name));
+        var rawEncoder = Html.Raw(HtmlEncoder.Default.Encode(name));
+        // Html.Raw(name); // XSS005-safe: commented out
 
         var handler = new HttpClientHandler();
         handler.ServerCertificateCustomValidationCallback = (sender, cert, chain, errors) => errors == SslPolicyErrors.None;
@@ -62,12 +71,19 @@ public class Clean
 
         var stream = Request.Body;
         var user = JsonSerializer.Deserialize<User>(stream);
+        // DESER004 clean (issue #505): a constant payload is inert
+        var state = new LosFormatter().Deserialize("aGVsbG8=");
+
+        // Issue #842: default settings and TypeNameHandling.None stay silent
+        var safeDeser = JsonConvert.DeserializeObject<User>(name);
+        var noneSettings = new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.None };
+        var safeDeser2 = JsonConvert.DeserializeObject<object>(name, noneSettings);
+        var safeDeser3 = JsonConvert.DeserializeObject<object>("{\"name\": \"x\"}", noneSettings);
 
         var input = Console.ReadLine();
         var first = args[0];
         Console.WriteLine(input);
         Console.WriteLine(first);
-
         // NOSQL001 clean (issue #473): literal filter only, no user input
         var client = new MongoClient("mongodb://localhost");
         var users = client.GetDatabase("app").GetCollection<User>("users");
@@ -88,6 +104,19 @@ public class Clean
         using var searcher = new DirectorySearcher(entry);
         searcher.Filter = "(objectClass=user)";
         var ldapResult = searcher.FindOne();
+
+        // Guarded extraction: each entry's resolved path is checked
+        // against the destination before writing (ZIP001 stays silent).
+        var destDir = "/tmp/unpacked";
+        using (var archive = ZipFile.OpenRead("upload.zip"))
+        {
+            foreach (var entry in archive.Entries)
+            {
+                var target = Path.GetFullPath(Path.Combine(destDir, entry.FullName));
+                if (!target.StartsWith(Path.GetFullPath(destDir) + Path.DirectorySeparatorChar)) continue;
+                entry.ExtractToFile(target);
+            }
+        }
     }
 
     public void ConfigureApp(string[] args)
@@ -300,4 +329,94 @@ public void SetStaticHeader(HttpResponse Response)
     Response.Headers["X-Static"] = "fixed-value"; // CRLF001-safe: literal
     Response.Headers.Append("X-Static", "fixed-value"); // CRLF001-safe: literal
     // Response.Headers.Add("X-User", userInput); // CRLF001-safe: commented out
+}
+
+public bool CheckTokenSafe(string providedToken, string storedToken, string apiKey, string storedKey, string name)
+{
+    if (CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(providedToken), Encoding.UTF8.GetBytes(storedToken))) { return true; } // CMP001-safe: constant-time compare
+    if (providedToken == null) { return false; } // CMP001-safe: null check
+    if (providedToken == "") { return false; } // CMP001-safe: empty check
+    if (name == "admin") { return false; } // CMP001-safe: non-secret comparison
+    if (apiKey.Equals("")) { return false; } // CMP001-safe: literal
+    return false;
+}
+// --- Issue #839: PERM001-safe narrow ACLs ---
+public void GrantServiceAccount(string path)
+{
+    var named = new FileSystemAccessRule("CONTOSO\\svc-app", FileSystemRights.FullControl, AccessControlType.Allow); // PERM001-safe: named account
+    var readOnly = new FileSystemAccessRule("Everyone", FileSystemRights.Read, AccessControlType.Allow); // PERM001-safe: read-only
+    var denied = new FileSystemAccessRule("Everyone", FileSystemRights.FullControl, AccessControlType.Deny); // PERM001-safe: deny rule
+    // var commented = new FileSystemAccessRule("Everyone", FileSystemRights.FullControl, AccessControlType.Allow); // PERM001-safe: commented out
+    var quoted = "new FileSystemAccessRule(\"Everyone\", FileSystemRights.FullControl, AccessControlType.Allow)"; // PERM001-safe: string literal
+// --- Issue #851: ASSERT001-safe internal-invariant asserts and real checks ---
+public void TransferChecked(Account account, decimal amount, string currentUser)
+{
+    Debug.Assert(amount > 0); // ASSERT001-safe: internal invariant, no user/auth value
+    Debug.Assert(account != null); // ASSERT001-safe: null check on a local object
+    if (account.Owner != currentUser) throw new UnauthorizedAccessException(); // ASSERT001-safe: real check
+    // Debug.Assert(User.Identity.IsAuthenticated); // ASSERT001-safe: commented out
+    var s = "Debug.Assert(User.Identity.IsAuthenticated)"; // ASSERT001-safe: inside a string
+}
+
+// --- Issue #846: DISP001-safe reflection dispatch (C#) ---
+public object DispatchMethodSafely(HttpRequest Request, object target, object value)
+{
+    var methodName = Request.Query["method"]; // tainted
+    var allowed = new[] { "Save", "Load" };
+    if (allowed.Contains(methodName)) // DISP001-safe: allowlisted
+    {
+        var m = target.GetType().GetMethod(methodName);
+        return m.Invoke(target, null);
+    }
+    var literal = target.GetType().GetMethod("Save"); // DISP001-safe: literal
+    var guarded = Request.Query["op"]; // tainted
+    if (!allowed.Contains(guarded)) return null; // DISP001-safe: exit guard
+    var g = target.GetType().GetMethod(guarded);
+    var propName = Request.Query["prop"]; // tainted
+    var prop = target.GetType().GetProperty(propName);
+    var current = prop.GetValue(target); // DISP001-safe: read, not a set
+    switch (methodName) // DISP001-safe: literal switch case
+    {
+        case "Save":
+            return target.GetType().GetMethod(methodName).Invoke(target, null);
+        default:
+            return null;
+    }}
+
+// --- Issue #920: DOS001-safe bounded Request.Body read (C#) ---
+[RequestSizeLimit(1048576)]
+public async Task UploadBodyLimited(HttpRequest Request)
+{
+    using var ms = new MemoryStream();
+    await Request.Body.CopyToAsync(ms); // DOS001-safe: size limit attribute
+    var text = await new StreamReader(Request.Body).ReadToEndAsync(); // DOS001-safe: size limit attribute
+}
+public async Task UploadBodyContentLength(HttpRequest Request)
+{
+    if (Request.ContentLength > 1048576) return; // DOS001-safe: byte-count guard
+    using var ms2 = new MemoryStream();
+    await Request.Body.CopyToAsync(ms2); // DOS001-safe: byte-count guard
+}
+public async Task UploadBodyCommented(HttpRequest Request)
+{
+    // await Request.Body.CopyToAsync(ms); // DOS001-safe: commented out
+    var s = "Request.Body.CopyToAsync(ms)"; // DOS001-safe: inside a string
+    var t = "new StreamReader(Request.Body).ReadToEndAsync()"; // DOS001-safe: inside a string
+}
+
+// --- Issue #711: SSH001-safe SSH.NET host key pinned before trusting ---
+public void ConnectSshVerified()
+{
+    var pinnedKey = new byte[] { 0x01, 0x02 };
+    var sshClient = new SshClient("example.com", "alice", "password");
+    sshClient.HostKeyReceived += (sender, e) => { if (e.FingerPrint.SequenceEqual(pinnedKey)) { e.CanTrust = true; } }; // SSH001-safe: fingerprint pinned
+    sshClient.HostKeyReceived += (sender, e) => { if (e.FingerPrint == _pinnedFingerprint) e.CanTrust = true; }; // SSH001-safe: fingerprint compared
+    sshClient.HostKeyReceived += VerifyHostKey; // SSH001-safe: method compares fingerprint
+    sshClient.HostKeyReceived += (sender, e) => { e.CanTrust = e.FingerPrint.SequenceEqual(pinnedKey); }; // SSH001-safe: trust from comparison
+    sshClient.Connect();
+}
+
+public void VerifyHostKey(object sender, HostKeyEventArgs e)
+{
+    if (e.FingerPrint.SequenceEqual(_pinnedKey)) e.CanTrust = true;
 }

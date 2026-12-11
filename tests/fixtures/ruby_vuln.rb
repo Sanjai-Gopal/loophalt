@@ -35,6 +35,14 @@ eval(expr) # EVAL004 critical
 eval("1+1") # safe: literal
 instance_eval(params[:code]) # EVAL004
 
+plugin = params[:plugin]
+require plugin # EVAL007 (tainted var)
+require params[:plugin] # EVAL007 (direct source)
+load "lib/#{params[:file]}.rb" # EVAL007 (interpolation)
+require_relative "plugins/#{params[:name]}" # EVAL007 (interpolation)
+require("plugins/#{params[:mod]}") # EVAL007 (parenthesised)
+Kernel.require params[:plugin] # EVAL007 (Kernel. prefix)
+
 obj = Marshal.load(params[:data]) # DESER003 (tainted)
 stored = File.read('data.bin')
 obj2 = Marshal.load(stored) # DESER003 (dynamic data, medium)
@@ -242,6 +250,11 @@ Rails.logger.warn(params[:password]) # LOG001 (direct source)
 logger.error("auth #@token") # LOG001 (shorthand interpolation)
 STDOUT.puts("secret=#{secret}") # LOG001 (STDOUT)
 puts "api_key=#{api_key}" # LOG001 (puts)
+# User input interpolated into a log message (LOG002, issue #572).
+log_name = params[:username] # tainted
+Rails.logger.info("Login attempt for user: #{log_name}") # LOG002 (interpolation)
+Rails.logger.info("Login attempt for user: " + log_name) # LOG002 (concatenation)
+
 # Tainted input interpolated into a log message (LOG002).
 username = params[:username] # tainted
 Rails.logger.info("Login attempt for user: #{username}") # LOG002
@@ -298,17 +311,17 @@ results = doc.xpath( # XPATH001 (multi-line call)
 
 # Rails output escaping bypassed with raw() / html_safe (XSS007).
 bio = params[:bio] # tainted
-raw(params[:name]) # XSS007 (direct source)
-raw(bio) # XSS007 (tainted var)
-raw("Hello " + params[:name]) # XSS007 (concatenation)
-raw("Hello #{params[:name]}") # XSS007 (interpolation)
-params[:name].html_safe # XSS007 (direct source)
-bio.html_safe # XSS007 (tainted var)
-"Hello #{params[:name]}".html_safe # XSS007 (interpolation)
+raw(params[:name]) # XSS007 (direct source) # XSS005
+raw(bio) # XSS007 (tainted var) # XSS005
+raw("Hello " + params[:name]) # XSS007 (concatenation) # XSS005
+raw("Hello #{params[:name]}") # XSS007 (interpolation) # XSS005
+params[:name].html_safe # XSS007 (direct source) # XSS005
+bio.html_safe # XSS007 (tainted var) # XSS005
+"Hello #{params[:name]}".html_safe # XSS007 (interpolation) # XSS005
 # --- Issue #372: positive fixtures for rules that never fired on any fixture ---
 # Rails output escaping bypassed (XSS007).
-render html: user.bio.html_safe # XSS007
-raw_bio = raw(user.bio) # XSS007
+render html: user.bio.html_safe # XSS007 # XSS005
+raw_bio = raw(user.bio) # XSS007 # XSS005
 
 # --- Issue #296: UPL001 ported to Ruby ---
 # Upload saved with no type check (UPL001).
@@ -409,6 +422,10 @@ class Admin::UsersController < ApplicationController
   end
 end
 
+# --- Issue #712: CRY007 BCrypt::Password.create with a low cost ---
+weak_hash = BCrypt::Password.create(pw, cost: 4) # CRY007
+medium_hash = BCrypt::Password.create(pw, cost: 8) # CRY007
+rocket_hash = BCrypt::Password.create(pw, :cost => 4) # CRY007
 # --- Issue #721: Ruby Kernel#open / bare open() with leading '|' pipe (CMD008) ---
 open("|ls -la") # CMD008 (bare open with pipe)
 open("|cat #{params[:file]}") # CMD008 (interpolated pipe)
@@ -420,4 +437,54 @@ if token == params[:token] # CMP001 (secret compared with ==)
 end
 if api_key == request.headers['X-Api-Key'] # CMP001 (secret compared with ==)
   render json: { ok: true }
+end
+
+# --- Issue #719: SEC007 credential in URL query string (Ruby) ---
+sec007_key = "<redacted>"
+sec007_url = "https://api.example.com/data?api_key=#{sec007_key}"
+Net::HTTP.get(URI(sec007_url)) # SEC007 (variable behind URI wrapper)
+HTTParty.get("https://api.example.com/data?token=#{params[:token]}", timeout: 10) # SEC007 (interpolation)
+RestClient.get("https://api.example.com/data?password=<redacted>") # SEC007 (literal shape)
+Faraday.get("https://api.example.com/data?api_key=" + sec007_key) # SEC007 (concatenation)
+URI.open("https://api.example.com/data?secret=<redacted>") # SEC007 (URI.open)
+HTTParty.get "https://api.example.com/data?token=#{params[:token]}" # SEC007 (command-style, no parens)
+RestClient.get(
+  "https://api.example.com/data?password=<redacted>") # SEC007 (URL on next line)
+@sec007_url = "https://api.example.com/data?token=#{params[:token]}"
+Net::HTTP.get(URI(@sec007_url)) # SEC007 (instance-variable URL)
+
+# Rails cookies set without HttpOnly / Secure (issue #209).
+cookies[:session] = { value: token, httponly: false, secure: false } # COOKIE001 (both flags off)
+cookies[:prefs] = params[:prefs] # COOKIE001 (no flags at all)
+cookies[:remember] = { value: user.id, httponly: false } # COOKIE001 (HttpOnly off)
+cookies.signed[:auth] = { value: token, secure: false } # COOKIE001 (Secure off)
+cookies.encrypted[:secret] = { value: token } # COOKIE001 (no flags, encrypted)
+cookies.permanent[:theme] = { value: theme } # COOKIE001 (no flags, permanent)
+
+# Rails escaping bypass via raw() / html_safe on user input (XSS005 port).
+xss005_bio = params[:bio] # tainted
+raw(xss005_bio) # XSS005 (tainted var) # XSS007
+raw(params[:name]) # XSS005 (direct source) # XSS007
+params[:comment].html_safe # XSS005 (direct source) # XSS007
+"<p>#{params[:name]}</p>".html_safe # XSS005 (interpolation) # XSS007
+
+# --- Issue #854: Rails controller sets weak security headers (HDR002) ---
+# An HSTS max-age below one year, a CSP with 'unsafe-inline', and an
+# X-Frame-Options value other than DENY / SAMEORIGIN.
+class HeadersController < ApplicationController
+  before_action :set_headers
+
+  def set_headers
+    response.headers["Strict-Transport-Security"] = "max-age=60" # HDR002 (short max-age)
+    response.headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline'" # HDR002 (unsafe-inline)
+    headers["X-Frame-Options"] = "ALLOWALL" # HDR002 (not DENY/SAMEORIGIN)
+  end
+end
+
+# --- Issue #854 follow-up: ActionController::API sets weak headers (HDR002) ---
+class ApiHeadersController < ActionController::API
+  def set_headers
+    response.headers["Strict-Transport-Security"] = "max-age=60" # HDR002 (short max-age)
+    response.headers["X-Frame-Options"] = "ALLOWALL" # HDR002 (not DENY/SAMEORIGIN)
+  end
 end

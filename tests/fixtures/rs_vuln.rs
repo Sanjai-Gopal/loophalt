@@ -218,6 +218,14 @@ fn insecure_tls() {
     let _ctx = builder.build();
 }
 
+// TLS002 (issue #841): outdated TLS versions pinned via openssl.
+fn old_tls() {
+    let mut builder = SslConnector::builder(SslMethod::tls()).unwrap();
+    builder.set_min_proto_version(Some(SslVersion::TLS1_0)).unwrap(); // TLS002
+    builder.set_max_proto_version(Some(SslVersion::TLS1_1)).unwrap(); // TLS002
+    let _ctx = builder.build();
+}
+
 struct AcceptAllVerifier;
 
 impl ServerCertVerifier for AcceptAllVerifier {
@@ -239,7 +247,7 @@ fn connect_unverified() {
 fn fixed_iv_cbc(key: &GenericArray<u8, U16>) {
     let _e1 = cbc::Encryptor::new(key, GenericArray::from_slice(b"1234567890123456")); // CRY004
     let _e2 = cbc::Decryptor::new(key, b"1234567890123456".into()); // CRY004
-    let _e3 = Encryptor::new(key, [0u8; 16].into()); // CRY004
+    let _e3 = Encryptor::new(key, [0u8; 16].into()); // CRY004, CRY005
     let _e4 = cbc::Encryptor::new_from_slices(key, b"1234567890123456"); // CRY004
     let _e5 = Encryptor::new(key, [1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8].into()); // CRY004
 }
@@ -255,4 +263,133 @@ async fn ldap_lookup(conn: &mut LdapConn) {
     let (_rs2, _res2) = conn.search_ext("dc=example,dc=com", Scope::Subtree, // LDAP001
         &filter, vec!["cn"]).await.unwrap();
     let _ = (rs, _res, _rs2, _res2);
+}
+
+// AUTH001 (issue #775): axum / actix-web routes under /admin with no
+// auth middleware fire — the issue's Router::route case, a chained
+// .route, a nested router mounted under /admin, an actix scope and a
+// web::resource. A multi-line chain fires on its unprotected route
+// only; a trailing comment naming auth is not middleware.
+fn auth001_routes() {
+    let _app = Router::new().route("/admin/users", get(list_users)); // AUTH001
+    let _app2 = Router::new()
+        .route("/admin/users", get(list_users)) // AUTH001
+        .route("/admin/audit", get(audit).layer(AuthLayer));
+    let admin_routes = Router::new().route("/users", get(list_users)); // AUTH001
+    let _nested = Router::new().nest("/admin", admin_routes);
+    let _actix = web::scope("/admin").route("/users", web::get().to(list_users)); // AUTH001
+    let _res = web::resource("/admin/reports").route(web::get().to(list_users)); // AUTH001
+    let _logs = Router::new().route("/admin/logs", get(list_users)); // AUTH001
+    let _static = Router::route("/admin/users", get(list_users)); // AUTH001
+    let _ = (_app, _app2, _nested, _actix, _res, _logs, _static);
+}
+
+// State-changing axum / actix-web routes with no token defence
+// (issue #773): a POST route, a PUT route, a bare-handler route and
+// an actix web::post route — the rule fires once, at the first
+// registration. A multi-line route whose arguments span lines fires
+// on its opening line.
+async fn submit_form() {}
+async fn update_form() {}
+async fn remove_form() {}
+fn state_changing_routes() {
+    let _app = Router::new().route("/submit", post(submit_form));
+    let _app2 = Router::new().route("/update", put(update_form));
+    let _app3 = Router::new().route("/remove", delete(remove_form));
+    let _app4 = Router::new().route("/legacy", submit_form);
+    let _actix_submit = App::new().route("/submit", web::post().to(submit_form));
+    let _multi = Router::new().route(
+        "/multi",
+        post(submit_form),
+    );
+    let _ = (_app, _app2, _app3, _app4, _actix_submit, _multi);
+}
+
+// Issue #782: CORS002 ported to Rust — tower-http layer reflects any
+// Origin, and a permissive layer / credentials combined with a
+// wildcard origin.
+fn cors_reflect_any_origin() {
+    let _cors = CorsLayer::new().allow_origin(Any); // CORS002
+}
+
+fn cors_permissive_layer() {
+    let _cors = CorsLayer::permissive(); // CORS002
+}
+
+fn cors_mirror_origin() {
+    let _cors = CorsLayer::new().allow_origin(AllowOrigin::mirror()); // CORS002
+}
+
+fn cors_credentials_wildcard() {
+    let _cors = CorsLayer::new()
+        .allow_origin(Any) // CORS002
+        .allow_credentials(true); // CORS002
+}
+
+// CLEAR001 (issue #840): cleartext FTP via the ftp / suppaftp crates.
+fn cleartext_ftp() {
+    let mut ftp = FtpStream::connect("ftp.example.com:21").unwrap(); // CLEAR001
+    ftp.login("user", "secret").unwrap();
+}
+
+fn cleartext_ftp_qualified() {
+    let mut ftp = suppaftp::FtpStream::connect("ftp.example.com:21").unwrap(); // CLEAR001
+    let _ = ftp;
+}
+
+// XPath injection via sxd-xpath (issue #837): expressions built from
+// user input reach evaluate_xpath / Factory builds.
+fn xpath_user_lookup(doc: &sxd_document::dom::Document, user: &str) {
+    let expr = format!("//user[name='{}']", user);
+    let _v = sxd_xpath::evaluate_xpath(doc, &expr).unwrap(); // XPATH001 (formatted var)
+    let _v2 = sxd_xpath::evaluate_xpath(doc, &format!("//user[name='{}']", user)).unwrap(); // XPATH001 (format!)
+    let name = std::env::args().nth(1).unwrap();
+    let _v3 = sxd_xpath::evaluate_xpath(doc, &name).unwrap(); // XPATH001 (tainted var)
+    let factory = sxd_xpath::Factory::new();
+    let _e = factory.build(&("//user[name='".to_string() + user + "']")).unwrap(); // XPATH001 (concat build)
+    let mut built = String::from("//user[name='");
+    built.push_str(user);
+    let _v4 = sxd_xpath::evaluate_xpath(doc, &built).unwrap(); // XPATH001 (push_str build)
+    let _ = (_v, _v2, _v3, _e, _v4);
+}
+
+// Issue #835: a zero IV into cbc::Encryptor / Decryptor — built in a
+// `let` binding and passed later, inline, via vec! / a slice, or
+// across lines — and ECB mode via the ecb crate.
+fn zero_iv_and_ecb(key: &GenericArray<u8, U16>) {
+    let iv = GenericArray::from_slice(&[0u8; 16]);
+    let _c1 = Encryptor::<Aes256>::new(&key.into(), iv); // CRY005
+    let _c2 = cbc::Encryptor::new(&key.into(), GenericArray::from_slice(&[0u8; 16])); // CRY004, CRY005
+    let zero = vec![0; 16];
+    let _c3 = cbc::Decryptor::new(&key.into(), zero.as_slice()); // CRY005
+    let slice_iv: &[u8] = &[0; 16];
+    let _c4 = cbc::Encryptor::new_from_slices(&key[..], slice_iv); // CRY005
+    let _c5 = cbc::Encryptor::<Aes256>::new( // CRY005
+        &key.into(),
+        iv,
+    );
+    let _c6 = ecb::Encryptor::<Aes256>::new(&key.into()); // CRY005
+    let _c7 = Ecb::<Aes256, U16>::new(&key.into()); // CRY005
+    let _ = (_c1, _c2, _c3, _c4, _c5, _c6, _c7);
+}
+
+// MASS001 (issue #915): axum/actix Json<Model> bound straight from
+// the request body and persisted, and serde_json::from_str of the
+// body into a model — serde fills every field present in the JSON.
+async fn mass_create_user(Json(user): Json<User>) { // MASS001
+    db.insert(user).await;
+}
+
+async fn mass_update_account(payload: web::Json<Account>) { // MASS001
+    repo.save(&payload.0).await;
+}
+
+async fn mass_from_body(body: String) {
+    let member: Member = serde_json::from_str(&body).unwrap(); // MASS001
+    db.update(member).await;
+}
+
+async fn mass_alias(Json(user): Json<models::User>) { // MASS001
+    let u = user.clone();
+    diesel::insert_into(users::table).values(&u).execute(conn);
 }

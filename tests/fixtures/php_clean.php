@@ -29,6 +29,11 @@ if (in_array($cmd, $allowed, true)) {
     error_log("action: " . $cmd);
 }
 
+// Issue #572: LOG002-safe log shape — sanitised value.
+$login = $_POST['username'] ?? '';
+$loginSafe = str_replace("\n", "", $login);
+error_log("Login attempt for user: " . $loginSafe); // LOG002-safe: sanitised
+
 $hash = password_hash($_POST['password'], PASSWORD_ARGON2ID);
 
 $checksum = hash("sha256", file_get_contents('/data/static.json')); // safe: file checksum
@@ -65,6 +70,19 @@ $payload = json_decode($body, true); // safe: decoded, never executed
 $token = bin2hex(random_int(0, PHP_INT_MAX)); // RAND004-safe: CSPRNG
 
 <form action="<?php echo htmlspecialchars($_SERVER['PHP_SELF'], ENT_QUOTES, 'UTF-8'); ?>"></form> <!-- XSS004-safe: escaped -->
+
+<!-- Issue #913: safe Blade forms stay silent (XSS005-safe) -->
+<div>{{ $name }}</div> <!-- XSS005-safe: escaped output -->
+<div>{{ $request->input('name') }}</div> <!-- XSS005-safe: escaped output -->
+<div>{!! '<b>static</b>' !!}</div> <!-- XSS005-safe: literal -->
+<div>{!! "<b>x</b>" !!}</div> <!-- XSS005-safe: literal -->
+<div>{!! 'a' . 'b' !!}</div> <!-- XSS005-safe: literal concatenation -->
+<div>{!! e($request->input('n')) !!}</div> <!-- XSS005-safe: escaped -->
+<div>{!! htmlspecialchars($_GET['n'], ENT_QUOTES) !!}</div> <!-- XSS005-safe: escaped -->
+<div>{!! htmlentities($request->input('n')) !!}</div> <!-- XSS005-safe: escaped -->
+{{-- {!! $request->input('x') !!} --}} <!-- XSS005-safe: Blade comment -->
+<div>@{!! $request->input('x') !!}</div> <!-- XSS005-safe: escaped literal -->
+<div>{!! $trustedHtml !!}</div> <!-- XSS005-safe: untainted -->
 $otp = random_int(100000, 999999); // RAND004-safe: CSPRNG
 
 $users = (new MongoDB\Client('mongodb://localhost'))->app->users;
@@ -73,6 +91,10 @@ $users->findOne(['user' => (string) 'alice']);
 $uid = (int) $_GET['id'];
 $users->find(['_id' => $uid]);
 $users->updateOne(['age' => (int) $_POST['age']], ['$set' => ['seen' => true]]);
+
+// Issue #903: scalar-cast values are inert for SQLI004 (must stay silent).
+$castId = (int) $_GET['id'];
+mysqli_query($conn, "SELECT * FROM users WHERE id = $castId"); // SQLI004-safe: (int) cast
 
 
 // --- Issue #263: escapeshellarg() sanitises shell arguments (must stay silent) ---
@@ -158,3 +180,8 @@ $multiLineHash = password_hash(
 $u = $_GET['f'];
 $p = sanitize($u);
 file_get_contents($p); // clean: sanitize() may validate
+
+// --- Issue #720: session_id() safe forms stay clean (SES001-safe) ---
+session_id('fixed-server-side-id'); // SES001-safe: literal session ID
+$current = session_id(); // SES001-safe: getter form, no argument
+session_regenerate_id(true); // SES001-safe: rotation is the fix, not the hole
