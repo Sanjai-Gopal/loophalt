@@ -429,3 +429,10 @@ public void TrustAnyHostKey(object sender, HostKeyEventArgs e)
 {
     e.CanTrust = true;
 }
+
+// --- Issue #781: CORS002 C# — AllowAnyOrigin + AllowCredentials / SetIsOriginAllowed(_ => true) ---
+public void ConfigureCorsInsecure(CorsPolicyBuilder policy)
+{
+    policy.AllowAnyOrigin().AllowCredentials(); // CORS002
+    policy.SetIsOriginAllowed(_ => true); // CORS002
+}
