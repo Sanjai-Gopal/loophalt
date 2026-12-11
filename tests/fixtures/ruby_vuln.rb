@@ -480,3 +480,11 @@ class HeadersController < ApplicationController
     headers["X-Frame-Options"] = "ALLOWALL" # HDR002 (not DENY/SAMEORIGIN)
   end
 end
+
+# --- Issue #854 follow-up: ActionController::API sets weak headers (HDR002) ---
+class ApiHeadersController < ActionController::API
+  def set_headers
+    response.headers["Strict-Transport-Security"] = "max-age=60" # HDR002 (short max-age)
+    response.headers["X-Frame-Options"] = "ALLOWALL" # HDR002 (not DENY/SAMEORIGIN)
+  end
+end
