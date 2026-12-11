@@ -406,6 +406,10 @@ CACHE_VERSION = 162
 # log:: / tracing:: / println! calls writing a password, token or
 # secret are now reported and caches need rescanning.
 CACHE_VERSION = 163
+# v164: SEC007 now checks C# files (issue #779), so previously silent
+# HttpClient calls whose URL carries a credential query parameter are
+# now reported and caches need rescanning.
+CACHE_VERSION = 164
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -19188,6 +19192,13 @@ _SEC007_SINKS = {
            r"HTTParty\.(get|post|put|delete|patch|head)",
            r"RestClient\.(get|post|put|delete|patch)",
            r"Faraday\.(get|post|put|delete|patch)"],
+    # C# HttpClient methods take the URL as the first argument, except
+    # SendAsync (its argument is an HttpRequestMessage — the variable
+    # resolution in _sec007_url_expr reads the URL off the message
+    # construction) and `new HttpRequestMessage(...)` itself, whose URL
+    # is the second argument (handled in rule_SEC007).
+    "cs": [r"\.(GetAsync|PostAsync|SendAsync|GetStringAsync)\s*\(",
+           r"new\s+HttpRequestMessage\s*\("],
 }
 
 
@@ -19264,8 +19275,15 @@ def rule_SEC007(ctx):
             parts = _split_top_level_args(args)
             if not parts:
                 continue
+            url_arg = parts[0]
+            if "HttpRequestMessage" in m.group(0):
+                # `new HttpRequestMessage(method, url)`: the URL is the
+                # second argument, not the first (issue #779).
+                if len(parts) < 2:
+                    continue
+                url_arg = parts[1]
             url_expr = _sec007_url_expr(
-                code_lines, i, prefix, parts[0])
+                code_lines, i, prefix, url_arg)
             if url_expr is None:
                 continue
             pm = _SEC007_PARAM.search(url_expr)
@@ -21751,7 +21769,7 @@ RULES = [
     ("DISP001", ("rb", "php", "py", "go", "cs"), rule_DISP001),
     ("SEC006", ("js", "py", "go", "php", "rb", "cs", "rs",
                 "tf", "yaml", "docker"), rule_SEC006),
-    ("SEC007", ("py", "js", "rb"), rule_SEC007),
+    ("SEC007", ("py", "js", "rb", "cs"), rule_SEC007),
     ("PERM001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_PERM001),
     ("BIND001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_BIND001),
     ("SSH001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_SSH001),

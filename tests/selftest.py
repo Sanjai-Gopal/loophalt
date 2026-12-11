@@ -378,8 +378,7 @@ EXPECTED = {
                      "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY004", "CRY006", "CRY007", "REDOS001", "ZIP001", "LOG001", "LOG002", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001", "UPL001", "BIND001", "SSTI001", "CORS002", "CSRF002", "DBG001", "AUTH001", "CMP001", "SEC007", "COOKIE001", "XSS005", "HDR002"},
     "ruby_vuln.erb": {"CMD005", "SQLI005", "EVAL004", "DESER003", "RAND005", "XSS007", "SSTI001", "MASS001", "XSS005"},    "cs_vuln.cs": {"CRY004", "CRY005", "SEC006", "CMD006", "SQLI006", "XSS008", "DESER004", "TLS005", "LOG001",
                    "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY001", "CRY002", "CRY003",
-                   "CRY006", "CRY007", "AUTH001", "NOSQL001", "HDR001", "EXC001", "LDAP001", "UPL001", "PATH002", "REDIR001", "JWT001", "SSRF001", "BIND001", "JWT002", "TIMEOUT001", "XPATH001", "XXE001", "TLS002", "CLEAR001", "LOG002", "CMP001", "DBG001", "CRLF001", "ZIP001", "PERM001", "DESER001", "ASSERT001", "DISP001", "XSS005", "DOS001", "SSH001", "CORS002", "SSTI001"},
-    "cs_razor_vuln.cshtml": {"XSS005"},
+                   "CRY006", "CRY007", "AUTH001", "NOSQL001", "HDR001", "EXC001", "LDAP001", "UPL001", "PATH002", "REDIR001", "JWT001", "SSRF001", "BIND001", "JWT002", "TIMEOUT001", "XPATH001", "XXE001", "TLS002", "CLEAR001", "LOG002", "CMP001", "DBG001", "CRLF001", "ZIP001", "PERM001", "DESER001", "ASSERT001", "DISP001", "XSS005", "DOS001", "SSH001", "CORS002", "SSTI001", "SEC007"},    "cs_razor_vuln.cshtml": {"XSS005"},
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
                    "PATH001", "PATH002", "REDOS001", "PERM001", "BIND001", "HDR001", "CORS001", "CORS002", "JWT002", "COOKIE001", "JWT001", "NOSQL001", "SSRF001", "TIMEOUT001", "CRY007", "CRY004",
@@ -493,7 +492,7 @@ PINNED_MATRIX = {
     ("SEC005", "py"), ("SEC005", "rb"), ("SEC005", "rs"),
     ("SEC006", "cs"), ("SEC006", "go"), ("SEC006", "js"), ("SEC006", "php"),
     ("SEC006", "py"), ("SEC006", "rb"), ("SEC006", "rs"),
-    ("SEC007", "js"), ("SEC007", "py"), ("SEC007", "rb"),
+    ("SEC007", "cs"), ("SEC007", "js"), ("SEC007", "py"), ("SEC007", "rb"),
     ("SES001", "php"), ("SES001", "py"),
     ("SQLI001", "js"), ("SQLI002", "py"), ("SQLI003", "go"), ("SQLI004", "php"),
     ("SQLI005", "rb"), ("SQLI006", "cs"), ("SQLI007", "rs"), ("SSH001", "py"),
@@ -8241,11 +8240,12 @@ class TestFixtures(unittest.TestCase):
                           if f["rule_id"] == "CRY003"}, {"medium"})
 
     def test_sec007_credential_in_url_query(self):
-        """SEC007 (fixes #571): a credential in a URL query string
-        fires — the variable, taint and literal shapes — while the
-        same credential in an Authorization header, a non-sensitive
-        query parameter or a POST body stays silent. The message
-        names the query parameter found."""
+        """SEC007 (fixes #571; C# port fixes #779): a credential in a
+        URL query string fires — the variable, taint and literal
+        shapes, plus the C# HttpClient / HttpRequestMessage shapes —
+        while the same credential in an Authorization header, a
+        non-sensitive query parameter or a POST body stays silent. The
+        message names the query parameter found."""
         sys.path.insert(0, ROOT)
         import loophalt
         cases = {
@@ -8287,7 +8287,29 @@ class TestFixtures(unittest.TestCase):
                      ("SEC007", 7, "medium"), ("SEC007", 8, "medium"),
                      ("SEC007", 9, "medium"), ("SEC007", 10, "medium"),
                      ("SEC007", 11, "medium"), ("SEC007", 14, "medium")}),
-        }
+            # C# (issue #779): HttpClient GetAsync / PostAsync /
+            # GetStringAsync take the URL first; SendAsync takes an
+            # HttpRequestMessage, whose URL is its second argument —
+            # the constructor line itself fires, and so does the send
+            # of a message variable built with a credential URL.
+            ".cs": ("using System.Net.Http;\n"
+                    "public class C {\n"
+                    "    public async Task Run(string token, string apiKey) {\n"
+                    "        var http = new HttpClient();\n"
+                    "        var r1 = await http.GetAsync(\"https://api.example.com/data?api_key=sk-live-9f2c4a7d1e5b8a3c\");\n"
+                    "        var r2 = await http.GetAsync($\"https://api.example.com/data?token={token}\");\n"
+                    "        var keyUrl = \"https://api.example.com/data?api_key=\" + apiKey;\n"
+                    "        var r3 = await http.PostAsync(keyUrl, null);\n"
+                    "        var request = new HttpRequestMessage(HttpMethod.Get, \"https://api.example.com/data?password=hunter2\");\n"
+                    "        var r4 = await http.SendAsync(request);\n"
+                    "        var r5 = await http.GetStringAsync(\"https://api.example.com/data?access_token=tok123\");\n"
+                    "        var r6 = await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, \"https://api.example.com/data?token=zzz\"));\n"
+                    "    }\n"
+                    "}\n",
+                    {("SEC007", 5, "medium"), ("SEC007", 6, "medium"),
+                     ("SEC007", 8, "medium"), ("SEC007", 9, "medium"),
+                     ("SEC007", 10, "medium"), ("SEC007", 11, "medium"),
+                     ("SEC007", 12, "medium")}),        }
         for suffix, (src, expected) in cases.items():
             with tempfile.NamedTemporaryFile(
                     suffix=suffix, mode="w", delete=False) as tmp:
@@ -8333,7 +8355,19 @@ class TestFixtures(unittest.TestCase):
                     "HTTParty.get(\"https://api.example.com/data?page=2\", timeout: 10)\n"
                     "RestClient.post(\"https://api.example.com/login\", { password: pw })\n"
                     "Faraday.get(\"https://api.example.com/health\")\n"),
-        }
+            ".cs": ("using System.Net.Http;\n"
+                    "public class C {\n"
+                    "    public async Task Run(string token, string pw) {\n"
+                    "        var http = new HttpClient();\n"
+                    "        http.Timeout = System.TimeSpan.FromSeconds(30);\n"
+                    "        var request = new HttpRequestMessage(HttpMethod.Get, \"https://api.example.com/data\");\n"
+                    "        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(\"Bearer\", token);\n"
+                    "        var resp = await http.SendAsync(request);\n"
+                    "        var page = await http.GetAsync(\"https://api.example.com/data?page=2\");\n"
+                    "        var loginBody = new StringContent(\"{\\\"password\\\": \\\"\" + pw + \"\\\"}\");\n"
+                    "        var login = await http.PostAsync(\"https://api.example.com/login\", loginBody);\n"
+                    "    }\n"
+                    "}\n"),        }
         for suffix, src in clean.items():
             with tempfile.NamedTemporaryFile(
                     suffix=suffix, mode="w", delete=False) as tmp:
@@ -13522,16 +13556,16 @@ class TestCache(unittest.TestCase):
         was ported to Rust (issue #930), and to 162 when
         CRY003 was ported to Rust (issue #696; version reserved
         by the maintainer for this PR), and to 163 when LOG001
-        was ported to Rust (issue #838); the version-3
+        was ported to Rust (issue #838), and to 164 when SEC007 was
+        ported to C# (issue #779); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 163,
-                         "CACHE_VERSION must be 163 after the LOG001 Rust port (issue #838) landed on top of the CRY003 Rust port (issue #696) landed on top of the DBG001 Rust port (issue #930) landed on top of the LIB001 PHP port (issue #924) landed on top of the TMO001 JS port (issue #857) landed on top of the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 164,
+                         "CACHE_VERSION must be 164 after the SEC007 C# port (issue #779) landed on top of the LOG001 Rust port (issue #838) landed on top of the CRY003 Rust port (issue #696) landed on top of the DBG001 Rust port (issue #930) landed on top of the LIB001 PHP port (issue #924) landed on top of the TMO001 JS port (issue #857) landed on top of the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
-                         "(issue #720) landed on top of the PERM001 C# port "
-                         "(issue #839) landed on top of the XPATH001 Rust port "
+                         "(issue #720) landed on top of the PERM001 C# port "                         "(issue #839) landed on top of the XPATH001 Rust port "
                          "(issue #837) landed on top of the CMP001 C# port "
                          "(issue #693) landed on top of the TLS002 Rust port "
                          "(issue #841) landed on top of the XSS005 Python port "
