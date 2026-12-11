@@ -392,6 +392,19 @@ async fn mass_from_body(body: String) {
 async fn mass_alias(Json(user): Json<models::User>) { // MASS001
     let u = user.clone();
     diesel::insert_into(users::table).values(&u).execute(conn);
+// Issue #838: LOG001 ported to Rust — log / tracing macros and the
+// std print macros writing a password / token / secret to the log.
+fn log001_rust_sensitive() {
+    let password = "hunter2-hunter2";
+    let token = "tok_live_9f8e7d6c5b4a";
+    let secret = "sk_live_1a2b3c4d5e6f";
+    log::info!("login attempt with password {}", password); // LOG001
+    log::error!("auth failed for token {}", token); // LOG001
+    tracing::warn!("secret rejected: {}", secret); // LOG001
+    println!("password is {}", password); // LOG001
+    eprintln!("token {} expired", token); // LOG001
+    log::debug!("login failed for {password}"); // LOG001
+    let _ = (password, token, secret);
 }
 
 // Native library from a user-controlled path (issue #859): libloading

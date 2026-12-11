@@ -402,6 +402,10 @@ CACHE_VERSION = 143
 # des / rc4 crate cipher uses are now reported and caches need
 # rescanning. Version 162 was reserved for this PR by the maintainer.
 CACHE_VERSION = 162
+# v163: LOG001 now checks Rust files (issue #838), so previously silent
+# log:: / tracing:: / println! calls writing a password, token or
+# secret are now reported and caches need rescanning.
+CACHE_VERSION = 163
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -14477,6 +14481,13 @@ _LOG_SINKS = {
         r"\.(LogTrace|LogDebug|LogInformation|LogWarning|LogError"
         r"|LogCritical)\s*\(|"
         r"\bLog\.(Verbose|Debug|Information|Warning|Error|Fatal)\s*\("),
+    # Rust (issue #838): log / tracing level macros plus the std
+    # print macros. The `!` is part of the macro name; bare `info!`
+    # etc. are not matched — a bare macro name is too generic
+    # outside log/tracing.
+    "rs": re.compile(
+        r"\b(?:log|tracing)::(trace|debug|info|warn|error)\s*!|"
+        r"\b(?:println|eprintln|print|eprint)\s*!"),
 }
 _LOG_SENSITIVE = re.compile(
     r"(?i)(?<![\w])(password|passwd|pwd|token|secret|api[_-]?key|"
@@ -21713,7 +21724,7 @@ RULES = [
     ("JWT002", ("js", "py", "php", "go", "rb", "rs", "cs"), rule_JWT002),
     ("TLS002", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_TLS002),
     ("CRY005", ("js", "py", "php", "go", "cs", "rs"), rule_CRY005),
-    ("LOG001", ("js", "py", "go", "php", "rb", "cs"), rule_LOG001),
+    ("LOG001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_LOG001),
     ("LOG002", ("js", "py", "go", "php", "rb", "cs"), rule_LOG002),
     ("LDAP001", ("js", "py", "php", "rb", "cs", "rs"), rule_LDAP001),
     ("HDR001", ("js", "py", "go", "php", "cs", "rs"), rule_HDR001),

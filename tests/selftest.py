@@ -383,7 +383,7 @@ EXPECTED = {
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
                    "PATH001", "PATH002", "REDOS001", "PERM001", "BIND001", "HDR001", "CORS001", "CORS002", "JWT002", "COOKIE001", "JWT001", "NOSQL001", "SSRF001", "TIMEOUT001", "CRY007", "CRY004",
-                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001", "LIB002", "DBG001", "CRY003"},
+                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001", "LIB002", "DBG001", "CRY003", "LOG001"},
     "Dockerfile_vuln": {"DOCK001", "DOCK002", "DOCK003", "DOCK004", "DOCK005",
                         "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006"},
     "vue_vuln.vue": {"EVAL001"},
@@ -471,7 +471,7 @@ PINNED_MATRIX = {
     ("JWT002", "rb"), ("KUB001", "yaml"), ("KUB002", "yaml"), ("KUB003", "yaml"),
     ("KUB004", "yaml"), ("KUB007", "yaml"), ("LDAP001", "js"), ("LDAP001", "php"), ("LDAP001", "py"),
     ("LDAP001", "rb"), ("LDAP001", "cs"), ("LDAP001", "rs"), ("LOG001", "go"), ("LOG001", "js"), ("LOG001", "php"),
-    ("LOG001", "py"), ("LOG001", "rb"), ("LOG001", "cs"), ("LOG002", "go"), ("LOG002", "js"), ("LOG002", "php"),
+    ("LOG001", "py"), ("LOG001", "rb"), ("LOG001", "cs"), ("LOG001", "rs"), ("LOG002", "go"), ("LOG002", "js"), ("LOG002", "php"),
     ("LOG002", "py"), ("LOG002", "rb"), ("LOG002", "cs"), ("LS001", "js"), ("MASS001", "go"), ("MASS001", "py"), ("MASS001", "rb"), ("MASS001", "rs"), ("MSG001", "js"),
     ("NOSQL001", "cs"), ("NOSQL001", "go"), ("NOSQL001", "js"), ("NOSQL001", "php"), ("NOSQL001", "py"),
     ("PATH001", "go"), ("PATH001", "js"), ("PATH001", "php"), ("PATH001", "py"), ("PATH001", "rb"),
@@ -12085,6 +12085,73 @@ class TestDeser004Cs(unittest.TestCase):
         self.assertEqual(got, [])
 
 
+class TestLog001Rs(unittest.TestCase):
+    """LOG001 on Rust (issue #838): log / tracing macros and the std
+    print macros writing a password/token/secret to the log."""
+
+    def _log_findings(self, source):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "app.rs")
+            with open(path, "w") as fh:
+                fh.write(source)
+            _, findings = scan(path)
+        return [f for f in findings if f["rule_id"] == "LOG001"]
+
+    def test_log_macro_password_flagged_medium(self):
+        got = self._log_findings(
+            'log::info!("login attempt with password {}", password);\n')
+        self.assertEqual([f["severity"] for f in got], ["medium"],
+                         f"expected one medium LOG001 (got {got})")
+
+    def test_tracing_macro_token_flagged(self):
+        got = self._log_findings(
+            'tracing::warn!("auth failed, token {}", token);\n')
+        self.assertEqual(len(got), 1,
+                         f"expected one LOG001 (got {got})")
+
+    def test_println_secret_flagged(self):
+        got = self._log_findings(
+            'println!("secret is {}", secret);\n')
+        self.assertEqual(len(got), 1,
+                         f"expected one LOG001 (got {got})")
+
+    def test_interpolated_password_flagged(self):
+        got = self._log_findings(
+            'log::debug!("login failed for {password}");\n')
+        self.assertEqual(len(got), 1,
+                         f"expected one LOG001 (got {got})")
+
+    def test_non_sensitive_value_not_flagged(self):
+        got = self._log_findings(
+            'log::info!("user {} logged in", user_id);\n')
+        self.assertEqual(got, [])
+
+    def test_token_fingerprint_not_flagged(self):
+        got = self._log_findings(
+            'tracing::info!("token fingerprint: {}", fingerprint);\n')
+        self.assertEqual(got, [])
+
+    def test_sensitive_word_in_message_only_not_flagged(self):
+        # The word "password" in the message template alone, with no
+        # sensitive value logged, is not a leak.
+        got = self._log_findings(
+            'log::info!("Password reset requested");\n')
+        self.assertEqual(got, [])
+
+    def test_fixture_marked_lines_fire(self):
+        # Fixture lines marked LOG001 must fire on their own line.
+        _code, findings = scan(os.path.join(FIX, "rs_vuln.rs"))
+        hits = {f["line"] for f in findings if f["rule_id"] == "LOG001"}
+        with open(os.path.join(FIX, "rs_vuln.rs"), encoding="utf-8") as fh:
+            lines = fh.readlines()
+        expected_lines = {
+            i for i, line in enumerate(lines, 1)
+            if line.rstrip().endswith("// LOG001")
+        }
+        self.assertTrue(expected_lines.issubset(hits),
+                        f"LOG001 missing from fixture lines {sorted(expected_lines - hits)}")
+
+
 class TestXpath001(unittest.TestCase):
     """XPATH001 (issue #161): XPath injection via user input in queries
     (Python lxml, JS document.evaluate, PHP DOMXPath::query, Ruby
@@ -13454,12 +13521,13 @@ class TestCache(unittest.TestCase):
         LIB001 was ported to PHP (issue #924), and to 143 when DBG001
         was ported to Rust (issue #930), and to 162 when
         CRY003 was ported to Rust (issue #696; version reserved
-        by the maintainer for this PR); the version-3
+        by the maintainer for this PR), and to 163 when LOG001
+        was ported to Rust (issue #838); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 162,
-                         "CACHE_VERSION must be 162 after the CRY003 Rust port (issue #696) landed on top of the DBG001 Rust port (issue #930) landed on top of the LIB001 PHP port (issue #924) landed on top of the TMO001 JS port (issue #857) landed on top of the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 163,
+                         "CACHE_VERSION must be 163 after the LOG001 Rust port (issue #838) landed on top of the CRY003 Rust port (issue #696) landed on top of the DBG001 Rust port (issue #930) landed on top of the LIB001 PHP port (issue #924) landed on top of the TMO001 JS port (issue #857) landed on top of the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "

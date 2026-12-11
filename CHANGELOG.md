@@ -120,6 +120,14 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   config. Python fixtures extended and covered by selftest (408 of
   421 supported pairs pinned); `scan --rules` lists DOS001 with
   `go,py`; `CACHE_VERSION` 111.
+- **LOG001 ported to Rust (fixes #838)** — `log::{trace, debug, info,
+  warn, error}!` / `tracing::{...}!` / `println!` / `eprintln!` /
+  `print!` / `eprint!` now fire LOG001 (medium, CWE-532) when a
+  password, token or secret is passed to the call (as an argument or
+  interpolated into the format string). A user id, a token
+  fingerprint, and a sensitive word in the message alone stay silent.
+  Rust fixtures extended and covered by selftest; `scan --rules`
+  lists LOG001 with `js,py,go,php,rb,cs,rs`; `CACHE_VERSION` 163.
 
 - **LIB002 added for Rust (fixes #859)** — `libloading::Library::new(...)`
   now fires LIB002 (high, CWE-829) when the library path is user
