@@ -29,6 +29,21 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   silent. API controllers now fire HDR002 the same way; strong
   values stay silent. Ruby fixtures extended and covered by
   selftest; `CACHE_VERSION` 99.
+- **DOS001 ported to C# (fixes #920)** — ASP.NET Core
+  `Request.Body.CopyToAsync()` / `CopyTo()` and
+  `new StreamReader(Request.Body).ReadToEndAsync()` /
+  `ReadToEnd()` now fire DOS001 (medium, CWE-400) when no size
+  limit is configured in the file: one oversized request is copied
+  or read whole into memory. The same reads stay silent under a
+  `[RequestSizeLimit(n)]` attribute, a `MaxRequestBodySize`
+  assignment, or a `Request.ContentLength` comparison against a
+  byte cap, while `MaxRequestBodySize = null` (the no-limit
+  default), `[DisableRequestSizeLimit]`, a `ContentLength > 0`
+  emptiness check, and commented-out or quoted sink text still
+  fire or stay silent as appropriate. C# fixtures extended and
+  covered by selftest (409 of 422 supported pairs pinned);
+  `scan --rules` lists DOS001 with `go,py,cs`;
+  `CACHE_VERSION` 113.
 
 - **DOS001 ported to Python (fixes #916)** — Flask
   `request.get_data()`, `request.stream.read()` with no length and

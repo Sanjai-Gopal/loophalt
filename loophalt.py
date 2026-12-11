@@ -348,6 +348,11 @@ CACHE_VERSION = 99
 # silent /tmp/ paths built from Math.random()/Date.now()/process.pid
 # and written with fs are now reported and caches need rescanning.
 CACHE_VERSION = 112
+# v113: DOS001 now checks C# files (issue #920), so previously silent
+# Request.Body.CopyToAsync / CopyTo and StreamReader(Request.Body)
+# ReadToEndAsync / ReadToEnd calls with no size limit are now reported
+# and caches need rescanning.
+CACHE_VERSION = 113
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -19074,7 +19079,8 @@ def rule_TIMEOUT001(ctx):
     return out
 
 
-# DOS001 — unbounded request-body read: Go (issue #368), Python (#916).
+# DOS001 — unbounded request-body read: Go (issue #368), Python (#916),
+# C# (issue #920).
 #
 # Go receiver shapes mirror the Go taint-source table above
 # (io.ReadAll(r.Body) is already a source); the guard spellings are
@@ -19089,6 +19095,17 @@ def rule_TIMEOUT001(ctx):
 # before the handler buffers it) or the stream read carries an
 # explicit length. A cap set to None is Flask's "no limit" default,
 # so it does not count as configured.
+#
+# The C# shapes are the ASP.NET Core body reads: Request.Body
+# copied to completion (CopyTo / CopyToAsync) and a StreamReader
+# over Request.Body read to the end (ReadToEnd / ReadToEndAsync).
+# They stay silent when the file configures a size limit — a
+# [RequestSizeLimit(n)] attribute, a MaxRequestBodySize assignment,
+# or a Request.ContentLength comparison against a byte cap. A
+# MaxRequestBodySize set to null is ASP.NET Core's "no limit", so it
+# does not count as configured; [DisableRequestSizeLimit] removes
+# the limit, so it does not count either. A ContentLength check
+# against 0 is only an emptiness check, not a byte cap.
 _DOS001_BODY = re.compile(
     r"(?:(?:r|req)\.Body|(?:c|ctx)\.Request\.Body)\b")
 _DOS001_GUARD = re.compile(r"(?:MaxBytesReader|LimitReader)\s*\(")
@@ -19104,6 +19121,94 @@ _DOS001_PY_CALLS = (
 )
 _DOS001_PY_DATA = re.compile(
     r"\brequest\s*\.\s*data\b(?!\s*(?:\(|=(?!=)))")
+_DOS001_CS_ATTR = re.compile(r"\[\s*RequestSizeLimit\s*\(")
+_DOS001_CS_MAX = re.compile(
+    r"\bMaxRequestBodySize\s*=\s*(?!=)\s*(?!null\b)\S")
+_DOS001_CS_LEN = re.compile(
+    r"\bContentLength\b\s*(?:is\s+)?(?:>=|<=|>|<)\s*"
+    r"(?P<cap>(?:\d[\d_]*(?:\.\d+)?[uUlL]*|[_A-Za-z][\w.]*))")
+_DOS001_CS_COPY = re.compile(
+    r"(?P<recv>(?:[\w]+\s*\.\s*)+)Body\s*\.\s*CopyTo(?:Async)?\s*\(")
+_DOS001_CS_READER = re.compile(r"\bnew\s+StreamReader\s*\(")
+_DOS001_CS_READ_END = re.compile(r"\.\s*ReadToEnd(?:Async)?\s*\(")
+
+
+def _dos001_cs_body_recv(text):
+    """Request-body receiver (Request.Body / req.Body /
+    context.Request.Body) in text, or None. Response.Body is the
+    response stream, not a request body, so it never counts."""
+    for m in re.finditer(r"([\w]+(?:\s*\.\s*[\w]+)*)\s*\.\s*Body\b",
+                         text):
+        seg = m.group(1).split(".")[-1].strip()
+        if seg == "req" or seg == "request" or seg.endswith("Request"):
+            return m.group(0)
+    return None
+
+
+def _dos001_cs_guarded(code_lines):
+    """True when the file configures a request-body size limit: a
+    [RequestSizeLimit(n)] attribute, a MaxRequestBodySize assignment,
+    or a Request.ContentLength comparison against a byte cap."""
+    for code in code_lines:
+        m = _DOS001_CS_ATTR.search(code)
+        if m and not _in_string(code, m.start(), "cs"):
+            return True
+        m = _DOS001_CS_MAX.search(code)
+        if m and not _in_string(code, m.start(), "cs"):
+            return True
+        m = _DOS001_CS_LEN.search(code)
+        if m and not _in_string(code, m.start(), "cs"):
+            if m.group("cap") not in ("0", "0L", "0l", "0U", "0u"):
+                return True
+    return False
+
+
+def _dos001_csharp(ctx):
+    """ASP.NET Core Request.Body copy/read-to-end with no size limit."""
+    code = [_code_line(line, "cs") for line in ctx.lines]
+    if _dos001_cs_guarded(code):
+        return []  # a size limit is configured for this file
+    out = []
+    why = ("Request.Body is copied/read to completion with no size "
+           "limit — one oversized request can exhaust server memory "
+           "(CWE-400, uncontrolled resource consumption).")
+    fix = ("Bound the read: add [RequestSizeLimit(n)] to the action, "
+           "set MaxRequestBodySize, or check Request.ContentLength "
+           "against a byte cap before reading the body.")
+    for i, line in enumerate(code, 1):
+        shape = None
+        for m in _DOS001_CS_COPY.finditer(line):
+            if _in_string(line, m.start(), "cs"):
+                continue
+            seg = m.group("recv").rstrip(".").split(".")[-1].strip()
+            if seg == "req" or seg == "request" \
+                    or seg.endswith("Request"):
+                shape = ("Request.Body.CopyToAsync"
+                         if "Async" in m.group(0)
+                         else "Request.Body.CopyTo")
+                break
+        if shape is None:
+            for m in _DOS001_CS_READER.finditer(line):
+                if _in_string(line, m.start(), "cs"):
+                    continue
+                args = call_args(line[m.start():],
+                                 r"\bnew\s+StreamReader", lang="cs")
+                if args is None or _dos001_cs_body_recv(args) is None:
+                    continue
+                rm = _DOS001_CS_READ_END.search(line, m.end())
+                if rm is None:
+                    continue
+                shape = ("StreamReader(Request.Body).ReadToEndAsync"
+                         if "Async" in rm.group(0)
+                         else "StreamReader(Request.Body).ReadToEnd")
+                break
+        if shape is None:
+            continue
+        out.append(ctx.hit(
+            "DOS001", "medium",
+            "unbounded request-body read (%s, no size limit)" % shape,
+            i, why, fix))
+    return out
 
 
 def _dos001_python(ctx):
@@ -19157,7 +19262,10 @@ def _dos001_python(ctx):
 
 
 def rule_DOS001(ctx):
-    """Unbounded request-body read: Go io.ReadAll, Flask body."""
+    """Unbounded request-body read: Go io.ReadAll, Flask body,
+    C# Request.Body copy / StreamReader read-to-end."""
+    if ctx.lang == "cs":
+        return _dos001_csharp(ctx)
     if ctx.lang == "py":
         return _dos001_python(ctx)
     out = []
@@ -20227,7 +20335,7 @@ RULES = [
     ("BIND001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_BIND001),
     ("SSH001", ("js", "py", "go", "php", "rb", "rs"), rule_SSH001),
     ("TIMEOUT001", ("py", "rb", "js", "rs", "cs"), rule_TIMEOUT001),
-    ("DOS001", ("go", "py"), rule_DOS001),
+    ("DOS001", ("go", "py", "cs"), rule_DOS001),
     ("PLG001", ("go",), rule_PLG001),
     ("EXC001", ("py", "js", "php", "go", "cs"), rule_EXC001),
     ("ASSERT001", ("py", "php", "cs"), rule_ASSERT001),

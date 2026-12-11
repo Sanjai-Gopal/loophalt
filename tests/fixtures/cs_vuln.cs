@@ -392,3 +392,24 @@ public object DispatchMethod(HttpRequest Request, object target, object obj, Typ
     var field = target.GetType().GetField(fieldName); // DISP001 (field set)
     field.SetValue(target, value);
     return result;}
+
+// --- Issue #920: DOS001 unbounded Request.Body read (C#) ---
+public async Task UploadBody(HttpRequest Request)
+{
+    using var ms = new MemoryStream();
+    await Request.Body.CopyToAsync(ms); // DOS001
+    var text = await new StreamReader(Request.Body).ReadToEndAsync(); // DOS001
+    var sync = new StreamReader(Request.Body).ReadToEnd(); // DOS001
+    Request.Body.CopyTo(ms); // DOS001
+}
+public async Task UploadBodyReq(HttpRequest req)
+{
+    using var ms2 = new MemoryStream();
+    await req.Body.CopyToAsync(ms2); // DOS001
+    var text2 = await new StreamReader(req.Body).ReadToEndAsync(); // DOS001
+}
+public async Task UploadBodyCtx(HttpContext context)
+{
+    using var ms3 = new MemoryStream();
+    await context.Request.Body.CopyToAsync(ms3); // DOS001
+}
