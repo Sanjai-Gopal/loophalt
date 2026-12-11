@@ -393,6 +393,10 @@ CACHE_VERSION = 141
 # dl() calls with a user-controlled extension path are now reported
 # and caches need rescanning.
 CACHE_VERSION = 142
+# v143: DBG001 now checks Rust files (issue #930), so a previously silent
+# dbg!(...) macro call left in shipped code is now reported and caches
+# need rescanning.
+CACHE_VERSION = 143
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -11426,6 +11430,77 @@ def _dbg001_cs(ctx, why, fix):
     return out
 
 
+_RS_DBG_CALL = re.compile(
+    r"(?<![\w:.])(?:(?:std|core)::)?dbg\s*!\s*[(\[{]")
+
+
+def _dbg001_rs_test_file(path):
+    """True when a Rust path looks like a test target.
+
+    Cargo compiles every .rs file directly under a tests/ directory as
+    an integration test, and *_test.rs / *_tests.rs are test-name
+    conventions; debug calls there are ordinary development practice.
+    A file nested below tests/ (this repo's fixtures, for instance) is
+    not a Cargo test target, so it still counts as shipped code.
+    """
+    parts = [p.lower() for p in re.split(r"[/\\]", path or "") if p]
+    if not parts:
+        return False
+    if parts[-1].endswith(("_test.rs", "_tests.rs")):
+        return True
+    return len(parts) >= 2 and parts[-2] == "tests"
+
+
+def _rs_blank_test_fns(code):
+    """Masked Rust code with test-only function bodies blanked, so a
+    debugging aid kept in a #[test] / #[cfg(test)] function is not
+    read as shipped code."""
+    out = list(code)
+    for m in re.finditer(
+            r"#\[\s*(?:test|cfg\s*\(\s*test\s*\))\s*\]\s*"
+            r"(?:#\[[^\]]*\]\s*)*"
+            r"(?:pub\s+)?(?:async\s+)?fn\s+\w+\s*\([^)]*\)[^{;]*\{",
+            code):
+        depth, i = 1, m.end()
+        while i < len(code) and depth:
+            depth += {"{": 1, "}": -1}.get(code[i], 0)
+            if code[i] != "\n":
+                out[i] = " "
+            i += 1
+    return "".join(out)
+
+
+def _dbg001_rs(ctx, why, fix):
+    """Rust DBG001 on comment-, literal- and test-only-code-stripped code.
+
+    The std dbg! macro prints the expression, source file and line to
+    stderr, so a call left in shipped code writes runtime values
+    (often user-controlled) into the logs. Comments, strings and char
+    literals are blanked first, and #[cfg(test)] module bodies and
+    #[test] function bodies are blanked too, so a commented-out or
+    quoted call and a debugging aid kept in unit tests stay silent.
+    Debug calls in test targets (tests/foo.rs, *_test.rs, *_tests.rs)
+    are silent as well. A macro named by a longer identifier (my_dbg!)
+    or reached through a dot or another path (x.dbg!, foo::dbg!) is
+    not std's dbg! and stays silent.
+    """
+    if _dbg001_rs_test_file(ctx.path):
+        return []
+    code = _rs_mask_strings_and_comments("\n".join(ctx.lines))
+    code = _rs_blank_test_modules(code)
+    code = _rs_blank_test_fns(code)
+    out = []
+    seen_line = 0
+    for m in _RS_DBG_CALL.finditer(code):
+        line = code.count("\n", 0, m.start()) + 1
+        if line == seen_line:
+            continue        # one finding per line
+        seen_line = line
+        out.append(ctx.hit("DBG001", "medium", "Debug mode enabled",
+                           line, why, fix))
+    return out
+
+
 _DBG001_PATS = {
     "js": [re.compile(r"(?i)\bdebug\s*:\s*true\b")],
     "py": [re.compile(r"\bapp\.run\s*\([^)]*debug\s*=\s*True"),
@@ -11455,6 +11530,12 @@ def rule_DBG001(ctx):
             "Set config.consider_all_requests_local = false in "
             "production (env-gated config) and remove binding.pry / "
             "byebug / debugger calls before shipping.")
+    if ctx.lang == "rs":
+        return _dbg001_rs(
+            ctx, why,
+            "Remove dbg! calls before shipping and log through "
+            "tracing/log at an appropriate level when diagnostics "
+            "are needed.")
     pats = _DBG001_PATS
     return regex_rule(
         ctx, "DBG001", "medium", "Debug mode enabled", pats, why,
@@ -21608,7 +21689,7 @@ RULES = [
     ("CORS001", ("js", "py", "go", "php", "rs"), rule_CORS001),
     ("JWT001", ("js", "py", "php", "go", "rs", "cs"), rule_JWT001),
     ("TLS001", ("js", "py", "php", "rb", "rs"), rule_TLS001),
-    ("DBG001", ("js", "py", "go", "php", "rb", "cs"), rule_DBG001),
+    ("DBG001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_DBG001),
     ("ERR001", ("js", "py", "go", "php", "rb"), rule_ERR001),
     ("PROTO001", ("js",), rule_PROTO001),
     ("DESER001", ("js", "py", "php", "cs"), rule_DESER001),
