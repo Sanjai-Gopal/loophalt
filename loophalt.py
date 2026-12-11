@@ -353,6 +353,10 @@ CACHE_VERSION = 112
 # ReadToEndAsync / ReadToEnd calls with no size limit are now reported
 # and caches need rescanning.
 CACHE_VERSION = 113
+# v114: DOS001 now checks JavaScript files (issue #917), so previously
+# silent unbounded req.on('data') accumulation and express.json()
+# with an infinite limit are now reported and caches need rescanning.
+CACHE_VERSION = 114
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -19080,7 +19084,7 @@ def rule_TIMEOUT001(ctx):
 
 
 # DOS001 — unbounded request-body read: Go (issue #368), Python (#916),
-# C# (issue #920).
+# C# (issue #920), JavaScript (#917).
 #
 # Go receiver shapes mirror the Go taint-source table above
 # (io.ReadAll(r.Body) is already a source); the guard spellings are
@@ -19261,13 +19265,158 @@ def _dos001_python(ctx):
     return out
 
 
+# The JavaScript shapes are a hand-rolled body accumulator
+# (req.on('data', chunk => body += chunk) / chunks.push(chunk)) with
+# no byte-length guard in the handler, and a body-parser middleware
+# whose limit is explicitly unbounded (express.json({limit:
+# Infinity})). A bare express.json() keeps body-parser's 100kb
+# default, so it stays silent, as does a finite limit: option and an
+# accumulator guarded by a length check that destroys/aborts the
+# request. Commented-out code is blanked by _js_code_lines first and
+# sink-shaped text inside a string literal stays silent.
+_DOS001_JS_ON_DATA = re.compile(
+    r"\b(?P<recv>[\w$]*(?:req|request))\s*\.\s*on\s*\(\s*"
+    r"(?P<q>['\"])data(?P=q)\s*,")
+_DOS001_JS_LIMIT_INF = re.compile(
+    r"\b(?P<mw>express|bodyParser)\s*\.\s*"
+    r"(?P<kind>json|urlencoded|raw|text)\s*\(\s*\{[^}]*?"
+    r"\blimit\s*:\s*(?:Number\s*\.\s*)?POSITIVE_INFINITY\b"
+    r"|\b(?P<mw2>express|bodyParser)\s*\.\s*"
+    r"(?P<kind2>json|urlencoded|raw|text)\s*\(\s*\{[^}]*?"
+    r"\blimit\s*:\s*Infinity\b")
+_DOS001_JS_GUARD_LEN = re.compile(
+    r"(?:\.\s*length|byteLength\s*\([^)]*\))\s*(?:>=?|<=?)"
+    r"|(?:>=?|<=?)\s*[\w$.]*\.\s*length\b")
+_DOS001_JS_GUARD_ACT = re.compile(
+    r"\b(?:destroy|abort)\s*\("
+    r"|\b(?:res|response)\s*\.\s*(?:end|writeHead|status|sendStatus)"
+    r"\s*\(")
+
+
+def _dos001_js_handler(text, start):
+    """(chunk_param, handler_body) for the callback after start.
+
+    start is just past the comma in req.on('data', ...). The callback
+    may be an arrow function or a function expression, with a braced
+    or expression body; a named handler reference returns (None, "")
+    because its body is not here to judge.
+    """
+    rest = text[start:start + 400]
+    m = re.match(
+        r"\s*(?:async\s+)?(?:function\s*[\w$]*\s*)?"
+        r"\(\s*(?P<chunk>[\w$]+)[^)]*\)\s*(?:=>)?\s*",
+        rest)
+    if not m:
+        m = re.match(r"\s*(?P<chunk>[\w$]+)\s*=>\s*", rest)
+    if not m:
+        return None, ""
+    body_at = start + m.end()
+    if body_at < len(text) and text[body_at] == "{":
+        depth = 0
+        i = body_at
+        while i < len(text):
+            ch = text[i]
+            if ch in "'\"`":
+                # skip a string literal as a unit
+                i += 1
+                while i < len(text) and text[i] != ch:
+                    i += 2 if text[i] == "\\" else 1
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return m.group("chunk"), text[body_at:i + 1]
+            i += 1
+        return m.group("chunk"), text[body_at:]
+    # Expression body: up to the closing paren of the .on( call.
+    depth = 1
+    i = body_at
+    while i < len(text):
+        ch = text[i]
+        if ch in "'\"`":
+            i += 1
+            while i < len(text) and text[i] != ch:
+                i += 2 if text[i] == "\\" else 1
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return m.group("chunk"), text[body_at:i]
+        i += 1
+    return m.group("chunk"), text[body_at:]
+
+
+def _dos001_javascript(ctx):
+    """Unbounded JS request-body accumulation / infinite limit."""
+    code_lines = _js_code_lines(ctx.lines)
+    text = "\n".join(code_lines)
+    out = []
+    fix = ("Cap the body: check the accumulated byte length in the "
+           "data handler and req.destroy() past a limit sized to the "
+           "largest legitimate request, or use express.json() with "
+           "a finite limit: option.")
+    for m in _DOS001_JS_ON_DATA.finditer(text):
+        lineno = text.count("\n", 0, m.start()) + 1
+        line = code_lines[lineno - 1]
+        col = m.start() - (text.rfind("\n", 0, m.start()) + 1)
+        if _in_string(line, col, "js"):
+            continue  # sink-shaped text inside a string literal
+        chunk, body = _dos001_js_handler(text, m.end())
+        if chunk is None:
+            continue  # named handler: body not here to judge
+        blanked = _blank_strings_keep_interp(body, "js")
+        accumulates = re.search(
+            r"[\w$]+\s*\+=\s*[^;]*\b" + re.escape(chunk) + r"\b"
+            r"|[\w$]+\s*=\s*[\w$]+\s*\+\s*[^;]*\b"
+            + re.escape(chunk) + r"\b"
+            r"|[\w$]+\s*\.\s*push\s*\(\s*" + re.escape(chunk)
+            + r"\b",
+            blanked)
+        if not accumulates:
+            continue  # streamed onward, not buffered whole
+        if (_DOS001_JS_GUARD_LEN.search(blanked)
+                and _DOS001_JS_GUARD_ACT.search(blanked)):
+            continue  # length check destroys/aborts the request
+        out.append(ctx.hit(
+            "DOS001", "medium",
+            "unbounded request-body read (%s.on('data') accumulation, "
+            "no length check)" % m.group("recv"), lineno,
+            "The 'data' handler accumulates every chunk into memory "
+            "with no byte-length check — one oversized request can "
+            "exhaust server memory (CWE-400, uncontrolled resource "
+            "consumption).",
+            fix))
+    for m in _DOS001_JS_LIMIT_INF.finditer(text):
+        lineno = text.count("\n", 0, m.start()) + 1
+        line = code_lines[lineno - 1]
+        col = m.start() - (text.rfind("\n", 0, m.start()) + 1)
+        if _in_string(line, col, "js"):
+            continue
+        mw = m.group("mw") or m.group("mw2")
+        kind = m.group("kind") or m.group("kind2")
+        out.append(ctx.hit(
+            "DOS001", "medium",
+            "unbounded request-body read (%s.%s() with limit: "
+            "Infinity)" % (mw, kind), lineno,
+            "%s.%s() is configured with limit: Infinity, so the "
+            "whole request body is buffered in memory with no size "
+            "cap — one oversized request can exhaust server memory "
+            "(CWE-400, uncontrolled resource consumption)."
+            % (mw, kind),
+            fix))
+    return out
+
+
 def rule_DOS001(ctx):
-    """Unbounded request-body read: Go io.ReadAll, Flask body,
-    C# Request.Body copy / StreamReader read-to-end."""
+    """Unbounded request-body read: Go, Flask, C# and JS bodies."""
     if ctx.lang == "cs":
         return _dos001_csharp(ctx)
     if ctx.lang == "py":
         return _dos001_python(ctx)
+    if ctx.lang == "js":
+        return _dos001_javascript(ctx)
     out = []
     if ctx.lang != "go":
         return out
@@ -20335,7 +20484,7 @@ RULES = [
     ("BIND001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_BIND001),
     ("SSH001", ("js", "py", "go", "php", "rb", "rs"), rule_SSH001),
     ("TIMEOUT001", ("py", "rb", "js", "rs", "cs"), rule_TIMEOUT001),
-    ("DOS001", ("go", "py", "cs"), rule_DOS001),
+    ("DOS001", ("go", "py", "cs", "js"), rule_DOS001),
     ("PLG001", ("go",), rule_PLG001),
     ("EXC001", ("py", "js", "php", "go", "cs"), rule_EXC001),
     ("ASSERT001", ("py", "php", "cs"), rule_ASSERT001),
