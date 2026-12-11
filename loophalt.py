@@ -377,6 +377,10 @@ CACHE_VERSION = 122
 CACHE_VERSION = 134
 # v135: new Kubernetes checks must invalidate previously clean cache entries.
 CACHE_VERSION = 135
+# v142: DOCK007 flags Dockerfile RUN chmod 777/0777/666/0666 (issue #980),
+# so previously silent world-writable Dockerfile permissions are now
+# reported and caches need rescanning.
+CACHE_VERSION = 142
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -20726,6 +20730,35 @@ def rule_DOCK005(ctx):
         "entrypoint.")
 
 
+_DOCK007_CHMOD_RE = re.compile(
+    r"(?i)^\s*RUN\s+.*\bchmod\b[^#\n]*?\b0?(?:777|666)\b"
+)
+
+
+def rule_DOCK007(ctx):
+    """Dockerfile RUN chmod with world-writable mode (777/0777/666/0666)."""
+    if ctx.lang != "docker":
+        return []
+    out = []
+    why = ("`RUN chmod` with mode `777`/`0777`/`666`/`0666` makes files or "
+           "directories world-writable inside the image, allowing any "
+           "low-privilege process to overwrite code or config (CWE-732).")
+    fix = ("Use least-privilege modes such as `755` for executables/"
+           "directories or `644` for data files, and grant write access only "
+           "to the specific service user.")
+    for i, raw in enumerate(ctx.lines, 1):
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        unquoted = re.sub(r'"[^"\\]*(?:\\.[^"\\]*)*"|\'[^\'\\]*(?:\\.[^\'\\]*)*\'', '""', raw)
+        if _DOCK007_CHMOD_RE.search(unquoted):
+            out.append(ctx.hit(
+                "DOCK007", "medium",
+                "world-writable permissions (chmod 777/666) in Dockerfile", i,
+                why, fix))
+    return out
+
+
 # ---------------------------------------------------------------------------
 # IaC wave (giants study 2026-12-01): the Snyk IaC / Checkmarx KICS /
 # Sonar IaC lesson — misconfiguration scanning is pattern work a
@@ -21362,6 +21395,7 @@ RULES = [
     ("DOCK003", ("docker",), rule_DOCK003),
     ("DOCK004", ("docker",), rule_DOCK004),
     ("DOCK005", ("docker",), rule_DOCK005),
+    ("DOCK007", ("docker",), rule_DOCK007),
     ("TMO001", ("go",), rule_TMO001),
     ("XSS007", ("rb",), rule_XSS007),
     ("XSS008", ("cs",), rule_XSS008),
@@ -21419,7 +21453,7 @@ RULE_CWE = {
     # baked-in secrets (CWE-798).
     "ASSERT001": "CWE-617", "CLEAR001": "CWE-319",
     "DOCK001": "CWE-250", "DOCK002": "CWE-829", "DOCK003": "CWE-798",
-    "DOCK004": "CWE-829", "DOCK005": "CWE-250",
+    "DOCK004": "CWE-829", "DOCK005": "CWE-250", "DOCK007": "CWE-732",
     # wave 3: Rails XSS (CWE-79), web-storage tokens (CWE-922),
     # postMessage origin (CWE-707), pprof exposure (CWE-489 family —
     # debug code in production), zip-slip extraction (CWE-22).

@@ -6,6 +6,13 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **DOCK007 (fixes #980)** — Dockerfile `RUN chmod` instructions setting
+  world-writable modes (`777`, `0777`, `666`, `0666`, including `-R`
+  recursive forms) now fire DOCK007 (medium, CWE-732). Restrictive modes
+  (`755`, `644`), quoted strings, and commented-out lines stay silent.
+  Dockerfile fixtures, `README.md`, `REFERENCE.md`, and selftest updated;
+  `CACHE_VERSION` 142.
+
 - **KUB007** — Kubernetes seccomp profile is Unconfined. Use seccompProfile type RuntimeDefault, or a restricted Localhost profile. Block-mapping and safe/commented-text regressions added; scanner cache version 135.
 
 - **DOS001 ported to JavaScript (fixes #917)** — a
