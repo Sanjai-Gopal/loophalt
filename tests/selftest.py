@@ -377,7 +377,7 @@ EXPECTED = {
                      "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY004", "CRY006", "CRY007", "REDOS001", "ZIP001", "LOG001", "LOG002", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001", "UPL001", "BIND001", "SSTI001", "CORS002", "CSRF002", "DBG001", "AUTH001", "CMP001", "SEC007", "COOKIE001", "XSS005", "HDR002"},
     "ruby_vuln.erb": {"CMD005", "SQLI005", "EVAL004", "DESER003", "RAND005", "XSS007", "SSTI001", "MASS001", "XSS005"},    "cs_vuln.cs": {"CRY004", "CRY005", "SEC006", "CMD006", "SQLI006", "XSS008", "DESER004", "TLS005", "LOG001",
                    "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY001", "CRY002", "CRY003",
-                   "CRY006", "CRY007", "AUTH001", "NOSQL001", "HDR001", "EXC001", "LDAP001", "UPL001", "PATH002", "REDIR001", "JWT001", "SSRF001", "BIND001", "JWT002", "TIMEOUT001", "XPATH001", "XXE001", "TLS002", "CLEAR001", "LOG002", "CMP001", "DBG001", "CRLF001", "ZIP001", "PERM001", "DESER001", "ASSERT001", "DISP001", "XSS005"},
+                   "CRY006", "CRY007", "AUTH001", "NOSQL001", "HDR001", "EXC001", "LDAP001", "UPL001", "PATH002", "REDIR001", "JWT001", "SSRF001", "BIND001", "JWT002", "TIMEOUT001", "XPATH001", "XXE001", "TLS002", "CLEAR001", "LOG002", "CMP001", "DBG001", "CRLF001", "ZIP001", "PERM001", "DESER001", "ASSERT001", "DISP001", "XSS005", "DOS001"},
     "cs_razor_vuln.cshtml": {"XSS005"},
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
@@ -457,7 +457,7 @@ PINNED_MATRIX = {
     ("CSRF001", "php"), ("CSRF001", "py"), ("CSRF001", "rs"), ("CSRF002", "rb"), ("DBG001", "go"), ("DBG001", "js"),    ("DBG001", "php"), ("DBG001", "py"), ("DBG001", "rb"), ("DBG001", "cs"), ("DESER001", "js"), ("DESER001", "php"), ("DESER001", "py"), ("DESER001", "cs"),
     ("DESER002", "js"), ("DESER002", "py"), ("DESER003", "rb"), ("DESER004", "cs"),
     ("DISP001", "cs"), ("DISP001", "go"), ("DISP001", "php"), ("DISP001", "py"), ("DISP001", "rb"), ("DOCK001", "docker"), ("DOCK002", "docker"),
-    ("DOCK003", "docker"), ("DOCK004", "docker"), ("DOCK005", "docker"), ("DOS001", "go"), ("DOS001", "py"), ("PLG001", "go"),
+    ("DOCK003", "docker"), ("DOCK004", "docker"), ("DOCK005", "docker"), ("DOS001", "go"), ("DOS001", "py"), ("DOS001", "cs"), ("PLG001", "go"),
     ("ERR001", "go"), ("ERR001", "js"), ("ERR001", "php"), ("ERR001", "py"), ("ERR001", "rb"),
     ("EVAL001", "go"), ("EVAL001", "js"), ("EVAL001", "php"), ("EVAL001", "py"),
     ("EVAL002", "js"), ("EVAL003", "php"), ("EVAL004", "rb"), ("EVAL005", "js"),
@@ -3600,6 +3600,69 @@ class TestFixtures(unittest.TestCase):
         self.assertTrue(expected_lines.issubset(hits),
                         f"DOS001 missing from fixture lines "
                         f"{sorted(expected_lines - hits)}")
+
+    def test_dos001_csharp_request_body(self):
+        """DOS001 (issue #920): ASP.NET Core Request.Body.CopyToAsync /
+        CopyTo and StreamReader(Request.Body).ReadToEndAsync /
+        ReadToEnd fire when no size limit is configured, while the
+        same reads under [RequestSizeLimit(n)], a MaxRequestBodySize
+        assignment or a Request.ContentLength byte-count guard stay
+        silent. A MaxRequestBodySize of null (no limit),
+        [DisableRequestSizeLimit], a ContentLength > 0 emptiness
+        check, commented-out or quoted sink text, Response.Body and
+        non-body streams stay silent too."""
+        cases = [
+            # the issue's snippet
+            ("class C { async Task M(HttpRequest req){ using var ms = new MemoryStream(); await req.Body.CopyToAsync(ms); } }", 1),
+            ("class C { async Task M(HttpRequest req){ var t = await new StreamReader(req.Body).ReadToEndAsync(); } }", 1),
+            ("class C { async Task M(HttpRequest Request){ using var ms = new MemoryStream(); Request.Body.CopyTo(ms); } }", 1),
+            ("class C { async Task M(HttpRequest req){ var t = new StreamReader(req.Body).ReadToEnd(); } }", 1),
+            ("class C { async Task M(HttpContext context){ using var ms = new MemoryStream(); await context.Request.Body.CopyToAsync(ms); } }", 1),
+            ("class C { async Task M(HttpRequest req){ using var ms = new MemoryStream(); await req.Body.CopyToAsync(ms, System.Threading.CancellationToken.None); } }", 1),
+            ("class C { async Task M(HttpRequest req){ var t = await new StreamReader(req.Body, System.Text.Encoding.UTF8).ReadToEndAsync(); } }", 1),
+            # configured size limits
+            ("[RequestSizeLimit(1048576)]\nclass C { async Task M(HttpRequest req){ using var ms = new MemoryStream(); await req.Body.CopyToAsync(ms); } }", 0),
+            ("class C { void S(){ MaxRequestBodySize = 1048576; } async Task M(HttpRequest req){ using var ms = new MemoryStream(); await req.Body.CopyToAsync(ms); } }", 0),
+            ("class C { async Task M(HttpRequest req){ if (req.ContentLength > 1048576) return; using var ms = new MemoryStream(); await req.Body.CopyToAsync(ms); } }", 0),
+            ("class C { async Task M(HttpRequest req){ if (req.ContentLength is > 1048576) return; using var ms = new MemoryStream(); await req.Body.CopyToAsync(ms); } }", 0),
+            ("class C { async Task M(HttpRequest req){ if (req.ContentLength > maxBytes) return; using var ms = new MemoryStream(); await req.Body.CopyToAsync(ms); } }", 0),
+            # null is the no-limit default, not a cap
+            ("class C { void S(){ MaxRequestBodySize = null; } async Task M(HttpRequest req){ using var ms = new MemoryStream(); await req.Body.CopyToAsync(ms); } }", 1),
+            # removing the limit is not a limit
+            ("[DisableRequestSizeLimit]\nclass C { async Task M(HttpRequest req){ using var ms = new MemoryStream(); await req.Body.CopyToAsync(ms); } }", 1),
+            # ContentLength > 0 only checks the body is non-empty
+            ("class C { async Task M(HttpRequest req){ if (req.ContentLength > 0) { using var ms = new MemoryStream(); await req.Body.CopyToAsync(ms); } } }", 1),
+            # commented-out and quoted sink text is inert
+            ("class C { async Task M(HttpRequest req){ // await req.Body.CopyToAsync(ms);\n var s = \"req.Body.CopyToAsync(ms)\"; } }", 0),
+            # not a request body: response stream, file reader, plain stream
+            ("class C { async Task M(HttpResponse Response){ using var ms = new MemoryStream(); await Response.Body.CopyToAsync(ms); } }", 0),
+            ("class C { async Task M(){ var t = await new StreamReader(File.OpenRead(\"x\")).ReadToEndAsync(); } }", 0),
+            ("class C { async Task M(Stream s){ using var ms = new MemoryStream(); await s.CopyToAsync(ms); } }", 0),
+        ]
+        for src, want in cases:
+            findings = self._scan_source(src, ".cs")
+            found = [f for f in findings if f["rule_id"] == "DOS001"]
+            self.assertEqual(
+                len(found), want,
+                f"DOS001 expected {want} hit(s), got {len(found)} "
+                f"for:\n{src}")
+            if want:
+                self.assertEqual(found[0]["severity"], "medium",
+                                 "DOS001 must be medium")
+        # Fixture lines marked DOS001 must fire on their own line.
+        _code, findings = scan(os.path.join(FIX, "cs_vuln.cs"))
+        hits = {f["line"] for f in findings if f["rule_id"] == "DOS001"}
+        with open(os.path.join(FIX, "cs_vuln.cs"), encoding="utf-8") as fh:
+            lines = fh.readlines()
+        expected_lines = {
+            i for i, line in enumerate(lines, 1)
+            if line.rstrip().endswith("// DOS001")
+        }
+        self.assertEqual(
+            hits, expected_lines,
+            f"DOS001 fixture lines mismatch: missing "
+            f"{sorted(expected_lines - hits)}, extra "
+            f"{sorted(hits - expected_lines)}")
 
     def test_csrf001_go(self):
         """Issue #79: CSRF001 Go port — a served Go app that registers
@@ -12992,12 +13055,13 @@ class TestCache(unittest.TestCase):
         Laravel Blade (issue #913), and to 99 when HDR002's Ruby
         gate was widened to ActionController::API controllers
         (issue #854 follow-up), and to 112 when PATH003 was ported
-        to JavaScript (issue #923); the version-3
+        to JavaScript (issue #923), and to 113 when DOS001 was
+        ported to C# (issue #920); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 112,
-                         "CACHE_VERSION must be 112 after the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 113,
+                         "CACHE_VERSION must be 113 after the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "

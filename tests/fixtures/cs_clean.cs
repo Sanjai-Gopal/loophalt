@@ -382,3 +382,24 @@ public object DispatchMethodSafely(HttpRequest Request, object target, object va
         default:
             return null;
     }}
+
+// --- Issue #920: DOS001-safe bounded Request.Body read (C#) ---
+[RequestSizeLimit(1048576)]
+public async Task UploadBodyLimited(HttpRequest Request)
+{
+    using var ms = new MemoryStream();
+    await Request.Body.CopyToAsync(ms); // DOS001-safe: size limit attribute
+    var text = await new StreamReader(Request.Body).ReadToEndAsync(); // DOS001-safe: size limit attribute
+}
+public async Task UploadBodyContentLength(HttpRequest Request)
+{
+    if (Request.ContentLength > 1048576) return; // DOS001-safe: byte-count guard
+    using var ms2 = new MemoryStream();
+    await Request.Body.CopyToAsync(ms2); // DOS001-safe: byte-count guard
+}
+public async Task UploadBodyCommented(HttpRequest Request)
+{
+    // await Request.Body.CopyToAsync(ms); // DOS001-safe: commented out
+    var s = "Request.Body.CopyToAsync(ms)"; // DOS001-safe: inside a string
+    var t = "new StreamReader(Request.Body).ReadToEndAsync()"; // DOS001-safe: inside a string
+}
