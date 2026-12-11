@@ -344,6 +344,10 @@ CACHE_VERSION = 98
 # in a Rails API controller are now reported and caches need
 # rescanning.
 CACHE_VERSION = 99
+# v112: PATH003 now checks JavaScript files (issue #923), so previously
+# silent /tmp/ paths built from Math.random()/Date.now()/process.pid
+# and written with fs are now reported and caches need rescanning.
+CACHE_VERSION = 112
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -6696,32 +6700,250 @@ def rule_PATH002(ctx):
     return out
 
 
-def rule_PATH003(ctx):
-    """tempfile.mktemp() returns a predictable name (race/symlink attack)."""
-    if ctx.lang != "py":
-        return []
-    imported = _py_imports_module(ctx.lines, "tempfile") or any(
-        re.search(r"^\s*from\s+tempfile\s+import\b", line)
-        for line in ctx.lines
-    )
-    if not imported:
-        return []
+def _js_code_lines(lines):
+    """JS lines with // and /* */ comments blanked, strings preserved.
+
+    One output line per input line, so finding line numbers stay
+    stable. A /* that opens on one line and closes on a later line
+    blanks everything in between; a // or /* inside a string literal
+    is code, not a comment — including ${...} interpolation inside a
+    template literal, where the interpolated expression is code again
+    (so `/tmp/${Date.now()}` stays visible while a commented-out
+    build stays silent).
+    """
+    text = "\n".join(lines)
+    out = list(text)
+    n = len(text)
+    # Frames: "'" | '"' | "`" (string / template raw text) | "interp"
+    # (inside a ${...} of a template literal; a } at brace depth 0
+    # ends it and returns to the template's raw text).
+    stack = []
+    interp_depth = []
+    i = 0
+    while i < n:
+        frame = stack[-1] if stack else None
+        ch = text[i]
+        if frame in ("'", '"'):
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == frame:
+                stack.pop()
+            i += 1
+            continue
+        if frame == "`":
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == "`":
+                stack.pop()
+                i += 1
+                continue
+            if text.startswith("${", i):
+                stack.append("interp")
+                interp_depth.append(0)
+                i += 2
+                continue
+            i += 1
+            continue
+        # Code frame: top level, or inside a ${...} interpolation.
+        if ch in "'\"":
+            stack.append(ch)
+            i += 1
+            continue
+        if ch == "`":
+            stack.append("`")
+            i += 1
+            continue
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j == -1 else j
+            for k in range(i, j):
+                out[k] = " "
+            i = j
+            continue
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j == -1 else j + 2
+            for k in range(i, j):
+                if out[k] != "\n":
+                    out[k] = " "
+            i = j
+            continue
+        if frame == "interp":
+            if ch == "{":
+                interp_depth[-1] += 1
+            elif ch == "}":
+                if interp_depth[-1] == 0:
+                    stack.pop()
+                    interp_depth.pop()
+                else:
+                    interp_depth[-1] -= 1
+        i += 1
+    return "".join(out).split("\n")
+
+
+# PATH003 — JavaScript (issue #923): a /tmp/ (or os.tmpdir()) path built
+# from Math.random()/Date.now()/process.pid is guessable, so a local
+# attacker can pre-create a symlink at that path and redirect the
+# write. fs.mkdtempSync() creates the file atomically with O_EXCL and
+# stays silent, as do literal /tmp/ names, paths built from crypto
+# randomness, and commented-out code.
+_PATH003_JS_PREDICTABLE = re.compile(
+    r"Math\.random\s*\(\)|Date\.now\s*\(\)|process\.pid\b")
+_PATH003_JS_TMPDIR = re.compile(
+    r"os\.tmpdir\s*\(\)|/tmp(?=/|['\"`])")
+_PATH003_JS_SINK_PATS = (
+    re.compile(r"(?<![\w$.])(?:(?:fs\.promises|fs)\.)?"
+               r"(?:writeFile|writeFileSync|createWriteStream)\b"),
+    re.compile(r"(?<![\w$.])(?:(?:fs\.promises|fs)\.)?(?:open|openSync)\b"),
+)
+
+
+def _path003_js_track(name, rhs, tmp_vars, pred_vars):
+    """(Re)compute whether `name` holds a /tmp/ path and/or a
+    predictable part, from an assignment RHS.
+
+    A variable counts as a temp path when the RHS names /tmp/ or
+    os.tmpdir() directly or builds on a variable that does, and as
+    predictable when the RHS calls Math.random()/Date.now(), reads
+    process.pid, or builds on a predictable variable. Reassignment to
+    a value with neither part clears both flags.
+    """
+    tmp = bool(_PATH003_JS_TMPDIR.search(rhs))
+    pred = bool(_PATH003_JS_PREDICTABLE.search(rhs))
+    if not tmp:
+        tmp = any(re.search(r"\b" + re.escape(v) + r"\b", rhs)
+                  for v in tmp_vars)
+    if not pred:
+        pred = any(re.search(r"\b" + re.escape(v) + r"\b", rhs)
+                   for v in pred_vars)
+    if tmp:
+        tmp_vars.add(name)
+    else:
+        tmp_vars.discard(name)
+    if pred:
+        pred_vars.add(name)
+    else:
+        pred_vars.discard(name)
+
+
+def _path003_js(ctx):
+    """Predictable temp path written with fs (JS, issue #923).
+
+    A /tmp/ (or os.tmpdir()) path built from Math.random(),
+    Date.now() or process.pid is guessable: a local attacker can
+    pre-create a symlink at that path and redirect the write. The
+    build may sit in a variable (tracked forward in file order, so a
+    reassignment to a safe value clears it) or inline in the sink's
+    first argument. fs.mkdtempSync() creates the file atomically with
+    O_EXCL, a literal /tmp/ name and a crypto-random name carry no
+    predictable part, and commented-out code is stripped first — all
+    stay silent.
+    """
+    code_lines = _js_code_lines(ctx.lines)
+    tmp_vars = set()
+    pred_vars = set()
     out = []
-    for i, line in enumerate(ctx.lines, 1):
-        if (re.search(r"\btempfile\.mktemp\s*\(", line)
-                or re.search(r"(?<![\w.])mktemp\s*\(", line)):
-            out.append(ctx.hit(
-                "PATH003", "high",
-                "Predictable temporary file name (tempfile.mktemp)",
-                i,
-                "tempfile.mktemp() returns a name without creating the "
-                "file, so an attacker who can write to that directory can "
-                "win the race with a symlink and make the application "
-                "write through it.",
-                "Create the file atomically with tempfile.mkstemp() or "
-                "tempfile.NamedTemporaryFile(delete=False), which open "
-                "with O_EXCL."))
+    for i, code in enumerate(code_lines, 1):
+        # Assignments on this line first, so a build and its write on
+        # the same line still connect.
+        seen = set()
+        for pat in (ASSIGN_PATTERNS["js"][0], ASSIGN_PATTERNS["js"][2]):
+            for m in pat.finditer(code):
+                if m.group(1) in seen or _in_string(code, m.start(), "js"):
+                    continue
+                seen.add(m.group(1))
+                _path003_js_track(m.group(1), m.group(2),
+                                  tmp_vars, pred_vars)
+        # `p += <predictable>` after `p = '/tmp/...'`: the pieces of
+        # the name may arrive in separate statements, and += never
+        # clears a flag the variable already has.
+        m = _AUGASSIGN_PATTERNS["js"].search(code)
+        if m and not _in_string(code, m.start(), "js"):
+            name, rhs = m.group(1), m.group(2)
+            if name in tmp_vars or _PATH003_JS_TMPDIR.search(rhs):
+                tmp_vars.add(name)
+            if name in pred_vars or _PATH003_JS_PREDICTABLE.search(rhs):
+                pred_vars.add(name)
+        for pat in _PATH003_JS_SINK_PATS:
+            matches = list(re.finditer(pat.pattern + r"\s*\(", code))
+            # _iter_call_args yields one argument string per match in
+            # order, including matches inside strings — keep only the
+            # yields of matches that are real code (issue #151).
+            real = [j for j, m in enumerate(matches)
+                    if not _in_string(code, m.start(), "js")]
+            if not real:
+                continue
+            yields = list(_iter_call_args(code_lines, i, pat.pattern))
+            for j in real:
+                if j >= len(yields):
+                    continue
+                first = _first_arg(yields[j]).strip()
+                if not first:
+                    continue
+                sink = re.sub(r"\s*\($", "", matches[j].group(0))
+                marker = _PATH003_JS_PREDICTABLE.search(first)
+                if (_PATH003_JS_TMPDIR.search(first) and marker):
+                    taint = _taint_note(None, marker.group(0),
+                                        sink + "()")
+                else:
+                    var = next((v for v in sorted(tmp_vars & pred_vars)
+                                if re.search(r"\b" + re.escape(v) + r"\b",
+                                             first)), None)
+                    if var is None:
+                        continue
+                    taint = _taint_note(var, "predictable /tmp/ path",
+                                        sink + "()")
+                out.append(ctx.hit(
+                    "PATH003", "high",
+                    "Predictable temporary file name "
+                    "(predictable /tmp/ path written with fs)",
+                    i,
+                    "A /tmp/ path built from Math.random(), Date.now() "
+                    "or process.pid is guessable, so a local attacker "
+                    "can pre-create a symlink at that path and redirect "
+                    "the write through it.",
+                    "Create the file atomically with "
+                    "fs.mkdtempSync(path.join(os.tmpdir(), 'up-')), "
+                    "which opens with O_EXCL.",
+                    taint=taint))
     return out
+
+
+def rule_PATH003(ctx):
+    """tempfile.mktemp() returns a predictable name (race/symlink attack).
+
+    Python: tempfile.mktemp(). JavaScript (issue #923): a /tmp/ (or
+    os.tmpdir()) path built from Math.random()/Date.now()/process.pid
+    and written with fs.
+    """
+    if ctx.lang == "py":
+        imported = _py_imports_module(ctx.lines, "tempfile") or any(
+            re.search(r"^\s*from\s+tempfile\s+import\b", line)
+            for line in ctx.lines
+        )
+        if not imported:
+            return []
+        out = []
+        for i, line in enumerate(ctx.lines, 1):
+            if (re.search(r"\btempfile\.mktemp\s*\(", line)
+                    or re.search(r"(?<![\w.])mktemp\s*\(", line)):
+                out.append(ctx.hit(
+                    "PATH003", "high",
+                    "Predictable temporary file name (tempfile.mktemp)",
+                    i,
+                    "tempfile.mktemp() returns a name without creating the "
+                    "file, so an attacker who can write to that directory can "
+                    "win the race with a symlink and make the application "
+                    "write through it.",
+                    "Create the file atomically with tempfile.mkstemp() or "
+                    "tempfile.NamedTemporaryFile(delete=False), which open "
+                    "with O_EXCL."))
+        return out
+    if ctx.lang == "js":
+        return _path003_js(ctx)
+    return []
 
 
 # ---------------------------------------------------------------------------
@@ -19932,7 +20154,7 @@ RULES = [
     ("CMD008", ("rb",), rule_CMD008),
     ("PATH001", ("js", "py", "go", "php", "rb", "rs"), rule_PATH001),
     ("PATH002", ("js", "py", "go", "php", "rs", "cs"), rule_PATH002),
-    ("PATH003", ("py",), rule_PATH003),
+    ("PATH003", ("py", "js"), rule_PATH003),
     ("RAND001", ("js",), rule_RAND001),
     ("RAND002", ("py",), rule_RAND002),
     ("RAND003", ("go",), rule_RAND003),

@@ -339,6 +339,9 @@ EXPECTED = {
                    "CLEAR001", "CRY007", "SEC007", "EXC001", "MASS001", "LIB001", "DISP001", "XSS005", "DOS001"},
     "py_suppress_next.py": {"EVAL001", "SEC001"},
     "mktemp_vuln.py": {"PATH003"},
+    # PATH001 also fires on the inline concatenation below: any dynamic
+    # path argument to a file sink counts as user-influenced there.
+    "mktemp_vuln.js": {"PATH003", "PATH001"},
     "tf_vuln.tf": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006", "TF001", "TF002", "TF003", "TF004", },
     "k8s_vuln.yaml": {"KUB001", "KUB002", "KUB003", "KUB004", "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006", },
     "go_vuln.go": {"SEC006", "SEC001", "SEC002", "SEC005", "SQLI003", "CMD003", "CRY003", "CRY004", "RAND003",
@@ -392,7 +395,7 @@ EXPECTED["php_vuln.phtml"] = EXPECTED["php_vuln.php"]
 CLEAN = ["py_concat_clean.py", "php_concat_clean.php",
          "js_clean.js", "ts_clean.ts", "ts_clean.mts", "php_clean.phtml", "py_clean.py", "go_clean.go",
          "php_clean.php", "blade_clean.blade.php", "all_clean.js", "v2_clean.js", "v2_clean.py",
-         "v2_clean.php", "v2_clean.go", "mktemp_clean.py",
+         "v2_clean.php", "v2_clean.go", "mktemp_clean.py", "mktemp_clean.js",
          "go_text_template_clean.go", "ruby_clean.rb", "ruby_clean.erb",
          "ruby_redirect_clean.rb", "tf_clean.tf", "k8s_clean.yaml",
          "cs_clean.cs", "cs_razor_clean.cshtml",
@@ -472,7 +475,7 @@ PINNED_MATRIX = {
     ("NOSQL001", "cs"), ("NOSQL001", "go"), ("NOSQL001", "js"), ("NOSQL001", "php"), ("NOSQL001", "py"),
     ("PATH001", "go"), ("PATH001", "js"), ("PATH001", "php"), ("PATH001", "py"), ("PATH001", "rb"),
     ("PATH001", "rs"), ("PATH002", "go"), ("PATH002", "js"), ("PATH002", "php"),
-    ("PATH002", "py"), ("PATH002", "rs"), ("PATH003", "py"), ("PERM001", "rs"), ("PERM001", "cs"),
+    ("PATH002", "py"), ("PATH002", "rs"), ("PATH003", "py"), ("PATH003", "js"), ("PERM001", "rs"), ("PERM001", "cs"),
     ("PPROF001", "go"), ("PROTO001", "js"), ("RAND001", "js"), ("RAND002", "py"),
     ("RAND003", "go"), ("RAND004", "php"), ("RAND005", "rb"), ("REDIR001", "go"),
     ("REDIR001", "js"), ("REDIR001", "php"), ("REDIR001", "py"), ("REDIR001", "rb"),
@@ -609,6 +612,85 @@ class TestFixtures(unittest.TestCase):
             _, report = scan_json(source, "--cache", cache)
             self.assertEqual(report["summary"]["cached"], 0)
             self.assertTrue({"PATH003", "SQLI002"} <= rule_ids(report["findings"]))
+
+    def test_path003_js_predictable_temp_path(self):
+        """PATH003 flags a /tmp/ path built from Math.random() /
+        Date.now() / process.pid and written with fs (issue #923);
+        the mkdtempSync safe pattern, crypto-random names and
+        commented-out code stay silent."""
+        vuln = {
+            "var + writeFileSync":
+                "const p = '/tmp/upload-' + Math.random();\n"
+                "fs.writeFileSync(p, data);\n",
+            "var + writeFile":
+                "const p = '/tmp/report-' + Date.now();\n"
+                "fs.writeFile(p, data, () => {});\n",
+            "var + createWriteStream":
+                "const p = path.join(os.tmpdir(), 'w-' + process.pid);\n"
+                "fs.createWriteStream(p);\n",
+            "inline writeFileSync":
+                "fs.writeFileSync('/tmp/inline-' + Math.random(), data);\n",
+            "template literal":
+                "const p = `/tmp/tpl-${Date.now()}`;\n"
+                "fs.writeFileSync(p, data);\n",
+            "path.join(os.tmpdir())":
+                "const p = path.join(os.tmpdir(), 'up-' + Date.now());\n"
+                "fs.writeFileSync(p, data);\n",
+            "fs.promises.open":
+                "const p = '/tmp/fd-' + Math.random();\n"
+                "await fs.promises.open(p, 'w');\n",
+            "+= across statements":
+                "let p = '/tmp/part-';\n"
+                "p += Math.random();\n"
+                "fs.writeFileSync(p, data);\n",
+            "same-line build and write":
+                "const p = '/tmp/x-' + Math.random(); fs.writeFileSync(p, data);\n",
+        }
+        for name, body in vuln.items():
+            with self.subTest(case=name):
+                code = ("const fs = require('fs');\n"
+                        "const os = require('os');\n"
+                        "const path = require('path');\n" + body)
+                findings = self._scan_source(code, ".js")
+                self.assertIn("PATH003", rule_ids(findings), name)
+        clean = {
+            "mkdtempSync":
+                "const d = fs.mkdtempSync(path.join(os.tmpdir(), 'up-'));\n"
+                "fs.writeFileSync(path.join(d, 'out.txt'), data);\n",
+            "crypto-random suffix":
+                "const p = path.join(os.tmpdir(), 'up-' + crypto.randomBytes(8).toString('hex'));\n"
+                "fs.writeFileSync(p, data);\n",
+            "fixed literal name":
+                "fs.writeFileSync('/tmp/fixed-name.txt', data);\n",
+            "no sink":
+                "const p = '/tmp/upload-' + Math.random();\n",
+            "non-tmp directory":
+                "const p = '/var/log/app-' + Date.now();\n"
+                "fs.writeFileSync(p, data);\n",
+            "reassigned to mkdtempSync":
+                "let p = '/tmp/stale-' + Math.random();\n"
+                "p = fs.mkdtempSync(path.join(os.tmpdir(), 'up-'));\n"
+                "fs.writeFileSync(path.join(p, 'out.txt'), data);\n",
+            "line comment":
+                "// const p = '/tmp/upload-' + Math.random(); fs.writeFileSync(p, data);\n",
+            "single-line block comment":
+                "/* fs.writeFileSync('/tmp/block-' + Date.now(), data); */\n",
+            "multi-line block comment":
+                "/*\n"
+                "const q = '/tmp/multi-' + Math.random();\n"
+                "fs.writeFileSync(q, data);\n"
+                "*/\n",
+            "sink named in a string":
+                "const s = \"fs.writeFileSync('/tmp/x-' + Math.random(), data)\";\n",
+        }
+        for name, body in clean.items():
+            with self.subTest(case=name):
+                code = ("const fs = require('fs');\n"
+                        "const os = require('os');\n"
+                        "const path = require('path');\n"
+                        "const crypto = require('crypto');\n" + body)
+                findings = self._scan_source(code, ".js")
+                self.assertNotIn("PATH003", rule_ids(findings), name)
 
     def test_vulnerable_fixtures(self):
         for name, expected in EXPECTED.items():
@@ -12909,12 +12991,13 @@ class TestCache(unittest.TestCase):
         (issue #916), and to 98 when XSS005 was ported to PHP /
         Laravel Blade (issue #913), and to 99 when HDR002's Ruby
         gate was widened to ActionController::API controllers
-        (issue #854 follow-up); the version-3
+        (issue #854 follow-up), and to 112 when PATH003 was ported
+        to JavaScript (issue #923); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 99,
-                         "CACHE_VERSION must be 99 after HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 112,
+                         "CACHE_VERSION must be 112 after the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "
