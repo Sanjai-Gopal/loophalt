@@ -378,7 +378,7 @@ EXPECTED = {
                      "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY004", "CRY006", "CRY007", "REDOS001", "ZIP001", "LOG001", "LOG002", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001", "UPL001", "BIND001", "SSTI001", "CORS002", "CSRF002", "DBG001", "AUTH001", "CMP001", "SEC007", "COOKIE001", "XSS005", "HDR002"},
     "ruby_vuln.erb": {"CMD005", "SQLI005", "EVAL004", "DESER003", "RAND005", "XSS007", "SSTI001", "MASS001", "XSS005"},    "cs_vuln.cs": {"CRY004", "CRY005", "SEC006", "CMD006", "SQLI006", "XSS008", "DESER004", "TLS005", "LOG001",
                    "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY001", "CRY002", "CRY003",
-                   "CRY006", "CRY007", "AUTH001", "NOSQL001", "HDR001", "EXC001", "LDAP001", "UPL001", "PATH002", "REDIR001", "JWT001", "SSRF001", "BIND001", "JWT002", "TIMEOUT001", "XPATH001", "XXE001", "TLS002", "CLEAR001", "LOG002", "CMP001", "DBG001", "CRLF001", "ZIP001", "PERM001", "DESER001", "ASSERT001", "DISP001", "XSS005", "DOS001", "SSH001", "CORS002"},
+                   "CRY006", "CRY007", "AUTH001", "NOSQL001", "HDR001", "EXC001", "LDAP001", "UPL001", "PATH002", "REDIR001", "JWT001", "SSRF001", "BIND001", "JWT002", "TIMEOUT001", "XPATH001", "XXE001", "TLS002", "CLEAR001", "LOG002", "CMP001", "DBG001", "CRLF001", "ZIP001", "PERM001", "DESER001", "ASSERT001", "DISP001", "XSS005", "DOS001", "SSH001", "CORS002", "SSTI001"},
     "cs_razor_vuln.cshtml": {"XSS005"},
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
@@ -499,7 +499,7 @@ PINNED_MATRIX = {
     ("SQLI005", "rb"), ("SQLI006", "cs"), ("SQLI007", "rs"), ("SSH001", "py"),
     ("SSH001", "rs"), ("SSH001", "cs"),
     ("SSRF001", "go"), ("SSRF001", "js"), ("SSRF001", "php"), ("SSRF001", "py"),
-    ("SSRF001", "rb"), ("SSRF001", "cs"), ("SSRF001", "rs"), ("SSTI001", "go"), ("SSTI001", "js"), ("SSTI001", "php"),
+    ("SSRF001", "rb"), ("SSRF001", "cs"), ("SSRF001", "rs"), ("SSTI001", "cs"), ("SSTI001", "go"), ("SSTI001", "js"), ("SSTI001", "php"),
     ("SSTI001", "py"), ("SSTI001", "rb"), ("SSTI001", "rs"), ("TF001", "tf"), ("TF002", "tf"), ("TF003", "tf"), ("TF004", "tf"),
     ("TIMEOUT001", "js"), ("TIMEOUT001", "py"), ("TIMEOUT001", "rb"), ("TIMEOUT001", "rs"), ("TLS001", "js"), ("TLS001", "php"), ("TLS001", "py"),
     ("TLS001", "rb"), ("TLS001", "rs"), ("TLS002", "cs"), ("TLS002", "go"), ("TLS002", "js"),
@@ -13137,12 +13137,15 @@ class TestCache(unittest.TestCase):
         Python (issue #927), and to 122 when Python taint
         learned function scope (issue #389), and to 134 when
         LIB002 was added for Rust (issue #859, version assigned
-        by the maintainer for this PR); the version-3
+        by the maintainer for this PR), and to 135 for the new
+        Kubernetes checks, and to 139 when CORS002 was ported
+        to C# (issue #781), and to 140 when SSTI001 was ported
+        to C# (issue #705); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 139,
-                         "CACHE_VERSION must be 139 after the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 140,
+                         "CACHE_VERSION must be 140 after the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "
@@ -19629,6 +19632,59 @@ class TestKubernetesSeccomp(unittest.TestCase):
                 hits = [f for f in findings if f["rule_id"] == "KUB007"]
                 self.assertEqual(len(hits), expected)
 
+
+
+
+class TestIssue705Ssti001CSharp(unittest.TestCase):
+    """SSTI001 must catch C# RazorLight / Scriban / RazorEngine renders
+    of a user-controlled template string, and stay silent on fixed
+    templates (issue #705)."""
+
+    def _ssti_lines(self, code):
+        with tempfile.NamedTemporaryFile(suffix=".cs", mode="w",
+                                         delete=False) as tmp:
+            tmp.write(code)
+            path = tmp.name
+        try:
+            _code, findings = scan(path)
+        finally:
+            os.unlink(path)
+        return [f["line"] for f in findings if f["rule_id"] == "SSTI001"]
+
+    def test_csharp_dynamic_template_positive_cases(self):
+        cases = [
+            ('await engine.CompileRenderStringAsync("key", Request.Query["tpl"], null);\n', [1]),
+            ('await engine.CompileRenderStringAsync("key", "Hi " + Request.Query["tpl"], null);\n', [1]),
+            ('await engine.CompileRenderStringAsync("key", $"Hi {Request.Query["tpl"]}", null);\n', [1]),
+            ('await engine.CompileRenderAsync(Request.Query["tpl"], null);\n', [1]),
+            ('var html = Template.Parse(Request.Query["tpl"]).Render(model);\n', [1]),
+            ('var html = Template.Parse("Hello " + Request.Query["tpl"]).Render(model);\n', [1]),
+            ('var html = Engine.Razor.RunCompile(Request.Query["tpl"], "key", null, null);\n', [1]),
+            ('var html = Engine.Razor.Parse(Request.Query["tpl"], model);\n', [1]),
+            ('var t = Request.Query["tpl"];\n'
+             'await engine.CompileRenderStringAsync("key", t, null);\n', [2]),
+            ('var t = Request.Query["tpl"];\n'
+             'var html = Template.Parse(t).Render(model);\n', [2]),
+        ]
+        for src, expected in cases:
+            with self.subTest(src=src.strip().splitlines()[-1]):
+                self.assertEqual(self._ssti_lines(src), expected)
+
+    def test_csharp_fixed_template_negative_cases(self):
+        cases = [
+            'await engine.CompileRenderStringAsync("key", "<h1>Hello</h1>", null);\n',
+            'await engine.CompileRenderAsync("welcome", null);\n',
+            'var html = Template.Parse("<h1>Hello</h1>").Render(model);\n',
+            'var html = Engine.Razor.RunCompile("<h1>Hello</h1>", "key", null, null);\n',
+            'var html = Engine.Razor.Parse("<h1>Hello</h1>", model);\n',
+            # Fixed template, user data only as the model.
+            'var html = Template.Parse("<h1>{{ name }}</h1>").Render(new { name = Request.Query["name"] });\n',
+            # A sink named only in a comment stays silent.
+            '// await engine.CompileRenderStringAsync("key", Request.Query["tpl"], null);\n',
+        ]
+        for src in cases:
+            with self.subTest(src=src.strip()):
+                self.assertEqual(self._ssti_lines(src), [])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
-

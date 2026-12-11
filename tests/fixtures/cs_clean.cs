@@ -426,3 +426,15 @@ public void ConfigureCorsSafe(CorsPolicyBuilder policy)
 {
     policy.WithOrigins("https://app.example.com").AllowCredentials(); // CORS002-safe: explicit allowlist
 }
+
+// SSTI001-safe (issue #705): fixed templates, user data only as the model.
+public async Task RenderFixedTemplate(HttpRequest Request)
+{
+    var engine = new RazorLightEngineBuilder().Build();
+    var html = await engine.CompileRenderStringAsync("key", "<h1>Hello</h1>", null);
+    var keyed = await engine.CompileRenderAsync("welcome", null);
+    var parsed = Scriban.Template.Parse("<h1>Hello</h1>");
+    var compiled = RazorEngine.Engine.Razor.RunCompile("<h1>Hello</h1>", "key", null, null);
+    var parsedRazor = RazorEngine.Engine.Razor.Parse("<h1>Hello</h1>", null);
+    var withModel = Scriban.Template.Parse("<h1>{{ name }}</h1>").Render(new { name = Request.Query["name"] });
+}

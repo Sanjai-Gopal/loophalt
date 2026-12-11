@@ -381,6 +381,10 @@ CACHE_VERSION = 135
 # AllowAnyOrigin().AllowCredentials() and SetIsOriginAllowed(_ => true)
 # calls are now reported and caches need rescanning.
 CACHE_VERSION = 139
+# v140: SSTI001 now checks C# files (issue #705), so previously silent
+# RazorLight / Scriban / RazorEngine renders of a user-controlled
+# template string are now reported.
+CACHE_VERSION = 140
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -16127,6 +16131,19 @@ _SSTI_SINKS = {
     "php": [r"->\s*createTemplate", r"Blade::render"],
 }
 
+# C# template engines (issue #705): (sink pattern, index of the
+# template argument). RazorLight takes the template as its 2nd
+# argument (key, template, model); Scriban and RazorEngine take it
+# first. CompileRenderAsync's key selects a pre-registered template,
+# so a dynamic key is the template argument there.
+_SSTI_CS_SINKS = [
+    (r"CompileRenderStringAsync", 1),
+    (r"CompileRenderAsync", 0),
+    (r"Template\.Parse", 0),
+    (r"RunCompile", 0),
+    (r"Razor\.Parse", 0),
+]
+
 _SSTI_WHY = ("Template engines execute the expressions inside the "
              "template string itself. When user input becomes the "
              "template — instead of data passed to a fixed one — "
@@ -16258,6 +16275,44 @@ def rule_SSTI001(ctx):
                         "Server-side template injection (input used as "
                         "template)", i, _SSTI_WHY, _SSTI_FIX))
                     break
+        return out
+    elif ctx.lang == "cs":
+        text = "\n".join(ctx.lines)
+        if ("CompileRenderStringAsync" not in text
+                and "CompileRenderAsync" not in text
+                and "Template.Parse" not in text
+                and "RunCompile" not in text
+                and "Razor.Parse" not in text):
+            return out
+        cs_code = [_code_line(l, "cs") for l in ctx.lines]
+        for i, code in enumerate(cs_code, 1):
+            template_arg = None
+            for pat, idx in _SSTI_CS_SINKS:
+                args = call_args(code, pat, lang="cs")
+                if args is None:
+                    continue
+                parts = _split_top_level_args(args)
+                if len(parts) > idx:
+                    template_arg = parts[idx].strip()
+                break
+            if template_arg is None:
+                continue
+            # Same literal-vs-dynamic logic as the other branches: a
+            # fixed template string stays silent; a tainted,
+            # concatenated or $""-interpolated template fires.
+            if is_string_literal(template_arg):
+                continue
+            taint_var, taint_src = ctx.flow(template_arg, i)
+            if not (taint_var or taint_src
+                    or _cs_interp_present(template_arg)
+                    or re.search(r"\+\s*['\"]|['\"]\s*\+|\$\{|%\s*\(|\.\s*\$",
+                                template_arg)
+                    or re.match(r"f['\"]", template_arg)):
+                continue
+            out.append(ctx.hit(
+                "SSTI001", "high",
+                "Server-side template injection (input used as "
+                "template)", i, _SSTI_WHY, _SSTI_FIX))
         return out
     else:
         sinks = _SSTI_SINKS[ctx.lang]
@@ -21333,7 +21388,7 @@ RULES = [
     ("LDAP001", ("js", "py", "php", "rb", "cs", "rs"), rule_LDAP001),
     ("HDR001", ("js", "py", "go", "php", "cs", "rs"), rule_HDR001),
     ("HDR002", ("js", "py", "go", "php", "rb"), rule_HDR002),
-    ("SSTI001", ("js", "py", "go", "php", "rb", "rs"), rule_SSTI001),
+    ("SSTI001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_SSTI001),
     ("COOKIE001", ("js", "py", "php", "rb", "rs"), rule_COOKIE001),
     ("RAND004", ("php",), rule_RAND004),
     ("RAND005", ("rb",), rule_RAND005),

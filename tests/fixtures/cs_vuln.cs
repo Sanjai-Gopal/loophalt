@@ -436,3 +436,18 @@ public void ConfigureCorsInsecure(CorsPolicyBuilder policy)
     policy.AllowAnyOrigin().AllowCredentials(); // CORS002
     policy.SetIsOriginAllowed(_ => true); // CORS002
 }
+
+// SSTI001 (issue #705): C# template engines rendering user input AS the template.
+public async Task RenderUserTemplate(HttpRequest Request)
+{
+    var userTemplate = Request.Query["template"]; // tainted
+    var engine = new RazorLightEngineBuilder().Build();
+    var html = await engine.CompileRenderStringAsync("key", userTemplate, null); // SSTI001 (tainted template)
+    var html2 = await engine.CompileRenderStringAsync("key", "Hello " + userTemplate, null); // SSTI001 (concat)
+    var html3 = await engine.CompileRenderStringAsync("key", $"Hello {userTemplate}", null); // SSTI001 (interpolation)
+    var keyed = await engine.CompileRenderAsync(userTemplate, null); // SSTI001 (dynamic key)
+    var parsed = Scriban.Template.Parse(userTemplate); // SSTI001 (Scriban, tainted)
+    var parsed2 = Scriban.Template.Parse("Hello " + userTemplate); // SSTI001 (Scriban, concat)
+    var compiled = RazorEngine.Engine.Razor.RunCompile(userTemplate, "key", null, null); // SSTI001 (RazorEngine)
+    var parsedRazor = RazorEngine.Engine.Razor.Parse(userTemplate, null); // SSTI001 (RazorEngine Parse)
+}
