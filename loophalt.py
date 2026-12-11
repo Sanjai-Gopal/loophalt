@@ -389,6 +389,10 @@ CACHE_VERSION = 140
 # silent Node http.Server starts with no timeout are now reported
 # and caches need rescanning.
 CACHE_VERSION = 141
+# v142: LIB001 now checks PHP files (issue #924), so previously silent
+# dl() calls with a user-controlled extension path are now reported
+# and caches need rescanning.
+CACHE_VERSION = 142
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -8060,8 +8064,73 @@ def _lib001_dynamic(first, ctx, lineno):
     return taint_var, taint_src
 
 
+
+_LIB001_PHP_SINK = re.compile(r"(?<![\w$>:])dl\s*\(")
+
+
+def _lib001_php(ctx):
+    """PHP dl() with a user-controlled extension path (issue #924).
+
+    dl() loads a shared extension at runtime and runs its initialisers,
+    so dl($_GET['ext']) is arbitrary native code execution — the PHP
+    counterpart of the ctypes shape above. Flags a tainted argument
+    (superglobal, or a variable assigned from one) and a dynamically
+    built one (concatenation or double-quoted interpolation involving a
+    variable), mirroring the Python dynamic-argument test. A literal
+    path (dl('gd.so')), a bare variable of unknown origin with no
+    taint visible in this file, and method/static/variable-function
+    calls ($obj->dl(), Foo::dl(), $dl(...)) stay silent, as do sinks
+    named only in a comment or a string.
+    """
+    out = []
+    for i, line in enumerate(ctx.lines, 1):
+        code = _strip_line_comment(line, ("//", "#"))
+        matches = list(_LIB001_PHP_SINK.finditer(code))
+        if not matches:
+            continue
+        real_idx = [j for j, m in enumerate(matches)
+                    if not _in_string(code, m.start(), "php")]
+        if not real_idx:
+            continue
+        yields = list(_iter_call_args(ctx.lines, i,
+                                      r"(?<![\w$>:])dl"))
+        for j in real_idx:
+            if j >= len(yields):
+                continue
+            first = _first_arg(yields[j]).strip()
+            if not first or _is_constant_payload(first):
+                continue
+            tainted_here = _php_tainted_asof(ctx.lines, i)
+            taint_var, taint_src = _flow_in(first, tainted_here, "php")
+            dynamic = (
+                # concatenation with a variable: '/usr/lib/' . $name
+                re.search(r"\$[A-Za-z_]\w*\s*\.|\.\s*\$[A-Za-z_]",
+                          first) is not None
+                # double-quoted interpolation: "{$name}.so" / "$name.so"
+                or (first.startswith('"')
+                    and re.search(r"\$[A-Za-z_{]", first) is not None)
+            )
+            if not (dynamic or taint_var or taint_src):
+                continue
+            out.append(ctx.hit(
+                "LIB001", "high",
+                "Native library loaded from a user-controlled path (PHP)",
+                i,
+                "dl() loads a shared extension at runtime and runs its "
+                "initialisers with the process's privileges — a path "
+                "the user controls is arbitrary native code execution, "
+                "the same risk class as an unsafe deserializer.",
+                "Load only extensions from a fixed, allowlisted set: "
+                "resolve the requested name against a hardcoded list "
+                "and reject anything else, or load extensions via "
+                "php.ini instead of dl().",
+                taint=_taint_note(taint_var, taint_src, "dl")))
+    return out
+
 def rule_LIB001(ctx):
-    """Native library loaded from a user-controlled path (Python)."""
+    """Native library loaded from a user-controlled path (Python/PHP)."""
+    if ctx.lang == "php":
+        return _lib001_php(ctx)
     out = []
     sinks = list(_LIB001_SINKS)
     # `from ctypes import CDLL` puts the sink in the module namespace,
@@ -21532,7 +21601,7 @@ RULES = [
     ("EVAL006", ("py",), rule_EVAL006),
     ("EVAL007", ("rb",), rule_EVAL007),
     ("EVAL008", ("js",), rule_EVAL008),
-    ("LIB001", ("py",), rule_LIB001),
+    ("LIB001", ("py", "php"), rule_LIB001),
     ("EVAL009", ("php",), rule_EVAL009),
     ("SSRF001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_SSRF001),
     ("AUTH001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_AUTH001),
