@@ -325,7 +325,7 @@ EXPECTED = {
                    "REDOS001", "REDOS002", "LOG001", "LOG002", "ZIP001", "TLS002", "CRY001", "CRY005",
                    "LDAP001", "CSRF001", "HDR001", "DESER001", "DBG001",
                    "CRY002", "CRY003", "SEC003", "SEC004", "XPATH001", "CRY006", "EVAL005",
-                   "EXTRACT001", "LS001", "MSG001", "CLEAR001", "CRY007", "SEC007", "EVAL008", "TIMEOUT001"},
+                   "EXTRACT001", "LS001", "MSG001", "CLEAR001", "CRY007", "SEC007", "EVAL008", "TIMEOUT001", "DOS001"},
     "ts_vuln.ts": {"SQLI001", "SSRF001", "PATH001", "PATH002", "HDR001"},
     "ts_vuln.mts": {"SQLI001", "SSRF001", "PATH001", "PATH002", "HDR001"},
     "ts_vuln.cts": {"SQLI001", "SSRF001", "PATH001", "PATH002", "HDR001"},
@@ -457,7 +457,7 @@ PINNED_MATRIX = {
     ("CSRF001", "php"), ("CSRF001", "py"), ("CSRF001", "rs"), ("CSRF002", "rb"), ("DBG001", "go"), ("DBG001", "js"),    ("DBG001", "php"), ("DBG001", "py"), ("DBG001", "rb"), ("DBG001", "cs"), ("DESER001", "js"), ("DESER001", "php"), ("DESER001", "py"), ("DESER001", "cs"),
     ("DESER002", "js"), ("DESER002", "py"), ("DESER003", "rb"), ("DESER004", "cs"),
     ("DISP001", "cs"), ("DISP001", "go"), ("DISP001", "php"), ("DISP001", "py"), ("DISP001", "rb"), ("DOCK001", "docker"), ("DOCK002", "docker"),
-    ("DOCK003", "docker"), ("DOCK004", "docker"), ("DOCK005", "docker"), ("DOS001", "go"), ("DOS001", "py"), ("DOS001", "cs"), ("PLG001", "go"),
+    ("DOCK003", "docker"), ("DOCK004", "docker"), ("DOCK005", "docker"), ("DOS001", "go"), ("DOS001", "py"), ("DOS001", "cs"), ("DOS001", "js"), ("PLG001", "go"),
     ("ERR001", "go"), ("ERR001", "js"), ("ERR001", "php"), ("ERR001", "py"), ("ERR001", "rb"),
     ("EVAL001", "go"), ("EVAL001", "js"), ("EVAL001", "php"), ("EVAL001", "py"),
     ("EVAL002", "js"), ("EVAL003", "php"), ("EVAL004", "rb"), ("EVAL005", "js"),
@@ -3519,6 +3519,47 @@ class TestFixtures(unittest.TestCase):
             if want:
                 self.assertEqual(found[0].severity, "medium",
                                  "DOS001 must be medium")
+
+    def test_issue917_dos001_js(self):
+        """Issue #917: DOS001 JS port — req.on('data') accumulation
+        without a byte-length guard and express.json({ limit: Infinity })
+        fire, while bounded handlers, limit: '100kb', and comments stay
+        silent."""
+        sys.path.insert(0, ROOT)
+        import loophalt
+
+        def dos_js(src):
+            with tempfile.NamedTemporaryFile(
+                    suffix=".js", mode="w", delete=False) as tmp:
+                tmp.write(src)
+                path = tmp.name
+            try:
+                return [f for f in loophalt.scan_file(path)
+                        if f.rule_id == "DOS001"]
+            finally:
+                os.unlink(path)
+
+        cases = [
+            ("app.post('/up', (req, res) => { let b=''; "
+             "req.on('data', c => b += c); "
+             "req.on('end', () => res.send(b)); });\n", 1),
+            ("app.post('/up', (req, res) => {\n  const chunks = [];\n"
+             "  req.on('data', c => chunks.push(c));\n});\n", 1),
+            ("app.use(express.json({ limit: Infinity }));\n", 1),
+            ("app.use(express.json({ limit: '100kb' }));\n", 0),
+            ("app.use(express.json());\n", 0),
+            ("app.post('/safe', (req, res) => {\n  let b = '';\n"
+             "  req.on('data', c => {\n    b += c;\n"
+             "    if (b.length > 1024) req.destroy();\n  });\n});\n", 0),
+            ("// req.on('data', c => b += c);\n", 0),
+        ]
+        for src, want in cases:
+            found = dos_js(src)
+            self.assertEqual(
+                len(found), want,
+                f"DOS001 JS expected {want}, got {len(found)} for:\n{src}")
+            if want:
+                self.assertEqual(found[0].severity, "medium")
 
     def test_dos001_python_flask_body_read(self):
         """DOS001 (issue #916): Flask request.get_data(),

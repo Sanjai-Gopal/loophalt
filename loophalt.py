@@ -19261,13 +19261,58 @@ def _dos001_python(ctx):
     return out
 
 
+def _dos001_js(ctx):
+    """Unbounded request-body accumulation in Node/Express (issue #917)."""
+    out = []
+    why = ("Accumulating request chunks with req.on('data', ...) without a "
+           "byte-length cap (or passing limit: Infinity to express.json()) "
+           "buffers the entire request body in memory — one oversized request "
+           "can exhaust server memory (CWE-400, uncontrolled resource "
+           "consumption).")
+    fix = ("Enforce a byte-length limit in the 'data' handler and call "
+           "req.destroy() with HTTP 413 when exceeded, or pass a bounded "
+           "`limit` option (e.g. `{ limit: '100kb' }`) to express.json().")
+    size_guard_re = re.compile(
+        r"(?:\.destroy\s*\(|413\b|\.byteLength\b|\.length\s*[><]=?)"
+    )
+    data_on_re = re.compile(
+        r"(?<![A-Za-z0-9_])(?:req|request)\.on\s*\(\s*['\"]data['\"]"
+    )
+    accum_re = re.compile(r"(?:\+=|\.push\s*\()")
+    unbounded_limit_re = re.compile(
+        r"(?:express|bodyParser)\.(?:json|urlencoded|raw|text)\s*\("
+        r"[^)]*\blimit\s*:\s*(?:Infinity|Number\.MAX_SAFE_INTEGER|Number\.POSITIVE_INFINITY)\b"
+    )
+    for i, raw in enumerate(ctx.lines, 1):
+        stripped = raw.strip()
+        if stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*"):
+            continue
+        code = stripped.split("//", 1)[0]
+        if unbounded_limit_re.search(code):
+            out.append(ctx.hit(
+                "DOS001", "medium",
+                "unbounded request-body parser (limit: Infinity)", i,
+                why, fix))
+            continue
+        if data_on_re.search(code):
+            window = "\n".join(ctx.lines[max(0, i - 2):min(len(ctx.lines), i + 8)])
+            if accum_re.search(window) and not size_guard_re.search(window):
+                out.append(ctx.hit(
+                    "DOS001", "medium",
+                    "unbounded request-body read (req.on('data') with no size limit)", i,
+                    why, fix))
+    return out
+
+
 def rule_DOS001(ctx):
     """Unbounded request-body read: Go io.ReadAll, Flask body,
-    C# Request.Body copy / StreamReader read-to-end."""
+    C# Request.Body copy / StreamReader read-to-end, Node req.on('data')."""
     if ctx.lang == "cs":
         return _dos001_csharp(ctx)
     if ctx.lang == "py":
         return _dos001_python(ctx)
+    if ctx.lang == "js":
+        return _dos001_js(ctx)
     out = []
     if ctx.lang != "go":
         return out
@@ -20335,7 +20380,7 @@ RULES = [
     ("BIND001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_BIND001),
     ("SSH001", ("js", "py", "go", "php", "rb", "rs"), rule_SSH001),
     ("TIMEOUT001", ("py", "rb", "js", "rs", "cs"), rule_TIMEOUT001),
-    ("DOS001", ("go", "py", "cs"), rule_DOS001),
+    ("DOS001", ("go", "py", "cs", "js"), rule_DOS001),
     ("PLG001", ("go",), rule_PLG001),
     ("EXC001", ("py", "js", "php", "go", "cs"), rule_EXC001),
     ("ASSERT001", ("py", "php", "cs"), rule_ASSERT001),

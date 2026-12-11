@@ -320,3 +320,10 @@ app.get('/derived', (req, res) => {
   fs.readFile(q); // PATH001 (destructured request object)
   res.send('ok');
 });
+
+// --- Issue #917: DOS001 unbounded request body accumulation ---
+app.post('/up', (req, res) => {
+  let b = '';
+  req.on('data', c => b += c);
+  req.on('end', () => res.send(b));
+});

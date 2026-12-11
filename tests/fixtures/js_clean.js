@@ -200,3 +200,16 @@ const axios = require('axios');
 fetch("/api/health", { signal: AbortSignal.timeout(5000) }); // safe: timeout signal set
 axios.get("/api/health", { timeout: 5000 }); // safe: timeout set
 axios.post("/api/health", { item: "x" }, { timeout: 5000 }); // safe: timeout set
+
+// --- Issue #917: DOS001 bounded request body handlers (must stay silent) ---
+app.use(express.json({ limit: '100kb' }));
+app.post('/up-safe', (req, res) => {
+  let body = '';
+  req.on('data', (chunk) => {
+    body += chunk;
+    if (body.length > 1024 * 1024) {
+      req.destroy();
+    }
+  });
+  req.on('end', () => res.send(body));
+});
