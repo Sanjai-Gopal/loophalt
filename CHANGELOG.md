@@ -6,6 +6,17 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **LIB001 ported to PHP (fixes #924)** — `dl(...)` with a
+  user-controlled extension path now fires LIB001 (high, CWE-829):
+  `dl()` loads a shared extension at runtime and runs its
+  initialisers, so `dl($_GET['ext'])` is arbitrary native code
+  execution. A tainted variable, a concatenated path and a
+  double-quoted interpolation fire; a literal extension name
+  (`dl('gd.so')`), a sink named only in a comment or a string, and
+  method/static calls stay silent. PHP fixtures extended and covered
+  by selftest; `scan --rules` lists LIB001 with `py,php`;
+  `CACHE_VERSION` 142.
+
 - **TMO001 ported to JavaScript (fixes #857)** — Node
   `http.createServer(...)` / `https.createServer(...)` / `new
   http.Server(...)` followed by `.listen(...)` now fires TMO001
