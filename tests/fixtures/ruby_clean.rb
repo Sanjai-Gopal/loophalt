@@ -373,3 +373,11 @@ class HeadersController < ApplicationController
     headers["X-Frame-Options"] = "DENY" # HDR002-safe: DENY
   end
 end
+
+# --- Issue #854 follow-up: API controller, strong values silent (HDR002-safe) ---
+class ApiSecureHeadersController < ActionController::API
+  def set_headers
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains" # HDR002-safe: one-year max-age
+    response.headers["X-Frame-Options"] = "DENY" # HDR002-safe: DENY
+  end
+end

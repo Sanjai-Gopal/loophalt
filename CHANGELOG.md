@@ -6,6 +6,14 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **HDR002 Ruby gate widened to `ActionController::API`
+  (issue #854 follow-up)** — the Ruby port merged in #942 gated on
+  `ApplicationController` / `ActionController::Base` controllers, so
+  weak security-header values set in a Rails API controller stayed
+  silent. API controllers now fire HDR002 the same way; strong
+  values stay silent. Ruby fixtures extended and covered by
+  selftest; `CACHE_VERSION` 99.
+
 - **DOS001 ported to Python (fixes #916)** — Flask
   `request.get_data()`, `request.stream.read()` with no length and
   the `request.data` property now fire DOS001 (medium, CWE-400)

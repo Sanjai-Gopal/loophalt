@@ -339,6 +339,11 @@ CACHE_VERSION = 111
 # Blade `{!! ... !!}` unescaped output of user input is now reported
 # and caches need rescanning.
 CACHE_VERSION = 98
+# v99: HDR002's Ruby gate now also covers ActionController::API
+# controllers (issue #854 follow-up), so weak security headers set
+# in a Rails API controller are now reported and caches need
+# rescanning.
+CACHE_VERSION = 99
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -15318,7 +15323,8 @@ def rule_HDR002(ctx):
     with a header() call — a Location: redirect alone is not a
     security header. Ruby (issue #854) gates on a Rails controller
     file: a class inheriting ApplicationController /
-    ActionController::Base setting response.headers["Name"] = "value"
+    ActionController::Base / ActionController::API setting
+    response.headers["Name"] = "value"
     (or the headers["Name"] shorthand). A bare mention in a comment
     stays silent.
     """
@@ -15351,7 +15357,8 @@ def rule_HDR002(ctx):
             return []
     elif ctx.lang == "rb":
         # Rails controller file: a class inheriting
-        # ApplicationController / ActionController::Base that sets
+        # ApplicationController / ActionController::Base /
+        # ActionController::API that sets
         # response headers. The per-line loop below only judges HSTS /
         # CSP / X-Frame-Options lines, so a controller that sets other
         # headers (or none) stays silent, as does a headers[...]
@@ -15359,7 +15366,8 @@ def rule_HDR002(ctx):
         # test helper) — that is not a served Rails response.
         if not re.search(
                 r"(?m)^\s*class\s+[\w:]+\s*<\s*"
-                r"(?:ApplicationController|ActionController::Base)\b",
+                r"(?:ApplicationController|"
+                r"ActionController::(?:Base|API))\b",
                 text):
             return []
     else:

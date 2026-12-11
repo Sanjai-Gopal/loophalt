@@ -3276,7 +3276,8 @@ class TestFixtures(unittest.TestCase):
         values, a weak value named only in a comment, a value held in
         a variable, and a headers[...] assignment in a file that is
         not a Rails controller stay silent. Ruby gates on a class
-        inheriting ApplicationController / ActionController::Base."""
+        inheriting ApplicationController / ActionController::Base /
+        ActionController::API."""
         sys.path.insert(0, ROOT)
         import loophalt
 
@@ -3357,6 +3358,28 @@ class TestFixtures(unittest.TestCase):
             "end\n"), [],
             "a headers assignment outside a Rails controller must "
             "stay silent")
+        # ActionController::API controllers serve responses too:
+        # weak values fire, strong values stay silent.
+        self.assertEqual(len(hdr002(
+            "class ApiHeadersController < ActionController::API\n"
+            "  def set_headers\n"
+            "    response.headers[\"Strict-Transport-Security\"] = "
+            "\"max-age=60\"\n"
+            "    response.headers[\"X-Frame-Options\"] = \"ALLOWALL\"\n"
+            "  end\n"
+            "end\n")), 2,
+            "weak headers in an ActionController::API controller "
+            "must fire HDR002")
+        self.assertEqual(hdr002(
+            "class ApiHeadersController < ActionController::API\n"
+            "  def set_headers\n"
+            "    response.headers[\"Strict-Transport-Security\"] = "
+            "\"max-age=31536000; includeSubDomains\"\n"
+            "    response.headers[\"X-Frame-Options\"] = \"DENY\"\n"
+            "  end\n"
+            "end\n"), [],
+            "strong headers in an ActionController::API controller "
+            "must stay silent")
 
     def test_issue368_dos001_unbounded_body_read(self):
         """Issue #368: DOS001 — io.ReadAll / ioutil.ReadAll on a
@@ -12884,12 +12907,14 @@ class TestCache(unittest.TestCase):
         (issue #915), to 101 when HDR002 was ported to Ruby
         (issue #854), to 111 when DOS001 was ported to Python
         (issue #916), and to 98 when XSS005 was ported to PHP /
-        Laravel Blade (issue #913); the version-3
+        Laravel Blade (issue #913), and to 99 when HDR002's Ruby
+        gate was widened to ActionController::API controllers
+        (issue #854 follow-up); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 98,
-                         "CACHE_VERSION must be 98 after the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 99,
+                         "CACHE_VERSION must be 99 after HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "
