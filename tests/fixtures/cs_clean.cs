@@ -403,3 +403,20 @@ public async Task UploadBodyCommented(HttpRequest Request)
     var s = "Request.Body.CopyToAsync(ms)"; // DOS001-safe: inside a string
     var t = "new StreamReader(Request.Body).ReadToEndAsync()"; // DOS001-safe: inside a string
 }
+
+// --- Issue #711: SSH001-safe SSH.NET host key pinned before trusting ---
+public void ConnectSshVerified()
+{
+    var pinnedKey = new byte[] { 0x01, 0x02 };
+    var sshClient = new SshClient("example.com", "alice", "password");
+    sshClient.HostKeyReceived += (sender, e) => { if (e.FingerPrint.SequenceEqual(pinnedKey)) { e.CanTrust = true; } }; // SSH001-safe: fingerprint pinned
+    sshClient.HostKeyReceived += (sender, e) => { if (e.FingerPrint == _pinnedFingerprint) e.CanTrust = true; }; // SSH001-safe: fingerprint compared
+    sshClient.HostKeyReceived += VerifyHostKey; // SSH001-safe: method compares fingerprint
+    sshClient.HostKeyReceived += (sender, e) => { e.CanTrust = e.FingerPrint.SequenceEqual(pinnedKey); }; // SSH001-safe: trust from comparison
+    sshClient.Connect();
+}
+
+public void VerifyHostKey(object sender, HostKeyEventArgs e)
+{
+    if (e.FingerPrint.SequenceEqual(_pinnedKey)) e.CanTrust = true;
+}

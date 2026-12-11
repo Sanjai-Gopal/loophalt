@@ -357,6 +357,10 @@ CACHE_VERSION = 113
 # silent unbounded req.on('data') accumulation and express.json()
 # with an infinite limit are now reported and caches need rescanning.
 CACHE_VERSION = 114
+# v115: SSH001 now checks C# files (issue #711), so previously silent
+# SSH.NET HostKeyReceived handlers that set CanTrust = true
+# unconditionally are now reported.
+CACHE_VERSION = 115
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -18720,8 +18724,142 @@ _SSH001_PATS = {
 }
 
 
+def _ssh001_cs_braced(text, open_idx):
+    """Text from the '{' at `open_idx` through its matching '}'.
+
+    Braces are counted naively (the DBG001 C# helper does the same);
+    a pathological handler cannot run away because the text is capped
+    at 4000 characters. Returns None when the braces never balance.
+    """
+    depth = 0
+    for k in range(open_idx, min(len(text), open_idx + 4000)):
+        ch = text[k]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_idx:k + 1]
+    return None
+
+
+def _ssh001_cs_verifies_fingerprint(body):
+    """True if the handler body compares e.FingerPrint against a pinned
+    key before trusting: a line that mentions FingerPrint together with
+    a comparison (==, !=, SequenceEqual, Equals). A handler that merely
+    logs the fingerprint and then sets CanTrust = true is not a
+    verification — the comparison must be on the same line."""
+    for line in body.split("\n"):
+        if "FingerPrint" in line and re.search(
+                r"==|!=|\.SequenceEqual\s*\(|\.Equals\s*\(", line):
+            return True
+    return False
+
+
+def _ssh001_cs_handler_body(code, start, handler):
+    """Body text of a HostKeyReceived handler subscribed on code[start - 1]
+    (1-based `start`), or None when the handler form is not recognised.
+
+    `handler` is the text after `+=` on the subscribe line; when it is
+    empty the handler starts on the next line. Lambda handlers: a braced
+    body is brace-balanced across lines; an expression body runs to the
+    terminating ';'. `delegate` blocks are handled like braced lambdas.
+    Named-method handlers (`+= Name;` or `+= new
+    EventHandler<HostKeyEventArgs>(Name);`): the method definition is
+    found by name and its braced body is returned.
+    """
+    text = handler.strip()
+    if not text:
+        if start >= len(code):
+            return None
+        text = code[start].strip()
+        rest = "\n".join(code[start:])
+    else:
+        rest = "\n".join(code[start - 1:])
+        rest = rest[rest.find("+=") + 2:]
+    if not text:
+        return None
+    if text.startswith("delegate"):
+        brace = rest.find("{", rest.find("delegate"))
+        if brace < 0:
+            return None
+        return _ssh001_cs_braced(rest, brace)
+    if text.startswith("(") or re.match(r"[A-Za-z_]\w*\s*=>", text):
+        arrow = rest.find("=>")
+        if arrow < 0:
+            return None
+        after = rest[arrow + 2:]
+        # Braced body if a '{' opens before the first ';' at depth 0;
+        # otherwise an expression body ending at that ';'.
+        depth = 0
+        for k, ch in enumerate(after):
+            if ch in "([{":
+                if ch == "{" and depth == 0:
+                    return _ssh001_cs_braced(after, k)
+                depth += 1
+            elif ch in ")]}":
+                depth = max(0, depth - 1)
+            elif ch == ";" and depth == 0:
+                return after[:k]
+        return after
+    m = re.search(r"new\s+\w+(?:<[^>]*>)?\s*\(\s*([A-Za-z_]\w*)\s*\)",
+                  text)
+    if not m:
+        m = re.match(r"([A-Za-z_]\w*)\s*;", text)
+    if not m:
+        return None
+    name = m.group(1)
+    joined = "\n".join(code)
+    dm = re.search(r"\b" + re.escape(name) + r"\s*\(", joined)
+    if not dm:
+        return None
+    brace = joined.find("{", dm.end())
+    if brace < 0:
+        return None
+    semi = joined.find(";", dm.end())
+    if semi >= 0 and semi < brace:
+        return None  # a call site, not a method definition
+    return _ssh001_cs_braced(joined, brace)
+
+
 def rule_SSH001(ctx):
     """SSH host-key verification disabled."""
+    if ctx.lang == "cs":
+        # C# (issue #711): SSH.NET (Renci.SshNet) verifies host keys
+        # through the HostKeyReceived event, and the documented "just
+        # trust it" shortcut sets e.CanTrust = true unconditionally.
+        # Flag a HostKeyReceived handler whose body sets CanTrust =
+        # true without first comparing e.FingerPrint against a pinned
+        # key. A handler that compares the fingerprint before setting
+        # CanTrust stays silent, as does a handler that sets CanTrust
+        # from the comparison itself (no literal `true`). The finding
+        # lands on the HostKeyReceived += line.
+        out = []
+        code = [_code_line(line, "cs") for line in ctx.lines]
+        if not any("HostKeyReceived" in line for line in code):
+            return out
+        for i, line in enumerate(code, 1):
+            m = re.search(r"\bHostKeyReceived\s*\+=\s*(.*)", line)
+            if not m or _in_string(line, m.start(), "cs"):
+                continue
+            body = _ssh001_cs_handler_body(code, i, m.group(1))
+            if body is None:
+                continue
+            if not re.search(r"\bCanTrust\s*=\s*true\b", body):
+                continue
+            if _ssh001_cs_verifies_fingerprint(body):
+                continue
+            out.append(ctx.hit(
+                "SSH001", "high",
+                "SSH.NET HostKeyReceived handler trusts any host key",
+                i,
+                "Setting e.CanTrust = true unconditionally in a "
+                "HostKeyReceived handler accepts any host key, so a "
+                "man-in-the-middle can impersonate the server and "
+                "harvest credentials or session content.",
+                "Compare e.FingerPrint against a pinned known-host key "
+                "and set CanTrust only when it matches."))
+        return out
     if ctx.lang == "rs":
         # Rust (issue #784): the ssh2 crate performs no host-key
         # verification by default — Session::handshake succeeds
@@ -18779,7 +18917,9 @@ def rule_SSH001(ctx):
         "SSH, so this needs its own check.",
         "Pin the server's host key: use RejectPolicy with a known_hosts "
         "file (paramiko), a real HostKeyCallback (Go), or strict host "
-        "key checking with a provisioned known_hosts entry.",
+        "key checking with a provisioned known_hosts entry. In C#, "
+        "compare e.FingerPrint against a pinned key inside the "
+        "HostKeyReceived handler and set CanTrust only on match.",
     )
 
 
@@ -20482,7 +20622,7 @@ RULES = [
     ("SEC007", ("py", "js", "rb"), rule_SEC007),
     ("PERM001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_PERM001),
     ("BIND001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_BIND001),
-    ("SSH001", ("js", "py", "go", "php", "rb", "rs"), rule_SSH001),
+    ("SSH001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_SSH001),
     ("TIMEOUT001", ("py", "rb", "js", "rs", "cs"), rule_TIMEOUT001),
     ("DOS001", ("go", "py", "cs", "js"), rule_DOS001),
     ("PLG001", ("go",), rule_PLG001),

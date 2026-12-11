@@ -339,6 +339,8 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   selftest; `scan --rules` lists CORS002 with `js,py,go,php,rb,rs`;
   `CACHE_VERSION` 71.
 
+- **SSH001 ported to C# (fixes #711)** — a `HostKeyReceived` handler on an SSH.NET (`Renci.SshNet`) client that sets `e.CanTrust = true` unconditionally now fires SSH001 (high, CWE-295): accepting any host key removes the only check that the SSH server is the machine you meant to reach. Covered forms are inline lambdas (braced and expression-bodied), `delegate` blocks, and named-method handlers. A handler that compares `e.FingerPrint` against a pinned key before setting `CanTrust`, or sets `CanTrust` from the comparison itself, stays silent, as do handlers named only in a comment or a string. C# fixtures extended and covered by selftest; `scan --rules` lists SSH001 with `js,py,go,php,rb,rs,cs`; `CACHE_VERSION` 77.
+
 - **DBG001 ported to C# (fixes #783)** — `app.UseDeveloperExceptionPage()`
   wired without an environment gate now fires DBG001 (medium, CWE-489):
   the ASP.NET Core developer exception page ships stack traces and
