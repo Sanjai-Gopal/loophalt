@@ -382,7 +382,7 @@ EXPECTED = {
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
                    "PATH001", "PATH002", "REDOS001", "PERM001", "BIND001", "HDR001", "CORS001", "CORS002", "JWT002", "COOKIE001", "JWT001", "NOSQL001", "SSRF001", "TIMEOUT001", "CRY007", "CRY004",
-                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001"},
+                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001", "CRLF001"},
     "Dockerfile_vuln": {"DOCK001", "DOCK002", "DOCK003", "DOCK004", "DOCK005",
                         "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006"},
     "vue_vuln.vue": {"EVAL001"},
@@ -439,7 +439,7 @@ PINNED_MATRIX = {
     ("CORS002", "go"), ("CORS002", "js"), ("CORS002", "php"), ("CORS002", "py"),
     ("CORS002", "rb"), ("CORS002", "rs"),
     ("CRLF001", "js"), ("CRLF001", "php"), ("CRLF001", "py"), ("CRLF001", "rb"),
-    ("CRLF001", "cs"),
+    ("CRLF001", "cs"), ("CRLF001", "rs"),
     ("CRLF002", "php"),
     ("CRY001", "cs"), ("CRY001", "go"), ("CRY001", "js"), ("CRY001", "php"),
     ("CRY001", "py"), ("CRY001", "rb"), ("CRY001", "rs"), ("CRY002", "cs"),
@@ -4936,6 +4936,46 @@ class TestFixtures(unittest.TestCase):
                          "= 4 findings")
         # CORS001 also fires on line 4: allow_origin(Any) is a wildcard
         # origin in its own right, so it is allowed here.
+
+    def test_issue834_crlf001_rust(self):
+        """Issue #834: CRLF001 Rust port — actix insert_header and axum
+        HeaderValue::from_str with tainted input fire, while static
+        header values and comments stay silent."""
+        sys.path.insert(0, ROOT)
+        import loophalt
+
+        def crlf_rs(src):
+            with tempfile.NamedTemporaryFile(
+                    suffix=".rs", mode="w", delete=False) as tmp:
+                tmp.write(src)
+                path = tmp.name
+            try:
+                return [f for f in loophalt.scan_file(path)
+                        if f.rule_id == "CRLF001"]
+            finally:
+                os.unlink(path)
+
+        actix_vuln = (
+            "use actix_web::{web, HttpResponse};\n"
+            "fn h(q: web::Query<std::collections::HashMap<String, String>>) -> HttpResponse {\n"
+            "    HttpResponse::Ok()\n"
+            '        .insert_header(("X-Next", q.get("next").unwrap().as_str()))\n'
+            "        .finish()\n}\n"
+        )
+        self.assertEqual(len(crlf_rs(actix_vuln)), 1)
+        axum_vuln = (
+            "async fn h(Query(p): Query<HashMap<String, String>>) {\n"
+            "    let val = p.get(\"next\").unwrap();\n"
+            "    let _ = HeaderValue::from_str(val);\n}\n"
+        )
+        self.assertEqual(len(crlf_rs(axum_vuln)), 1)
+        safe = (
+            "fn h() -> HttpResponse {\n"
+            "    HttpResponse::Ok().insert_header((\"X-Frame\", \"DENY\")).finish()\n}\n"
+            "fn h2() { let _ = HeaderValue::from_static(\"DENY\"); }\n"
+            "// .insert_header((\"X-Next\", q.get(\"next\").unwrap()))\n"
+        )
+        self.assertEqual(len(crlf_rs(safe)), 0)
 
     def test_ruby_csrf002_fixture_lines(self):
         """Issue #309: every CSRF002-marked line in ruby_vuln.rb fires
