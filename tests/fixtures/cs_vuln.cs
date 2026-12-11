@@ -413,3 +413,19 @@ public async Task UploadBodyCtx(HttpContext context)
     using var ms3 = new MemoryStream();
     await context.Request.Body.CopyToAsync(ms3); // DOS001
 }
+
+// --- Issue #711: SSH001 SSH.NET host key accepted unconditionally ---
+public void ConnectSshUnverified()
+{
+    var sshClient = new SshClient("example.com", "alice", "password");
+    sshClient.HostKeyReceived += (sender, e) => { e.CanTrust = true; }; // SSH001
+    sshClient.HostKeyReceived += (sender, e) => e.CanTrust = true; // SSH001
+    sshClient.HostKeyReceived += delegate(object sender, HostKeyEventArgs e) { e.CanTrust = true; }; // SSH001
+    sshClient.HostKeyReceived += TrustAnyHostKey; // SSH001
+    sshClient.Connect();
+}
+
+public void TrustAnyHostKey(object sender, HostKeyEventArgs e)
+{
+    e.CanTrust = true;
+}
