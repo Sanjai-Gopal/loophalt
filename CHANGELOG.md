@@ -6,6 +6,8 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **KUB007** — Kubernetes seccomp profile is Unconfined. Use seccompProfile type RuntimeDefault, or a restricted Localhost profile. Block-mapping and safe/commented-text regressions added; scanner cache version 135.
+
 - **DOS001 ported to JavaScript (fixes #917)** — a
   `req.on('data', ...)` handler that accumulates chunks into a
   string, Buffer or array (`body += chunk`, `chunks.push(chunk)`)
