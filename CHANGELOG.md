@@ -6,6 +6,13 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **DOS001 ported to Ruby (fixes #919)** — Sinatra/Rack/Rails handlers
+  calling `request.body.read` (with no length argument) or `request.raw_post`
+  without a preceding `request.content_length` guard now fire DOS001
+  (medium, CWE-400). Bounded `request.body.read(n)`, `request.content_length`
+  guards, and commented-out code stay silent. Ruby fixtures, `REFERENCE.md`,
+  `README.md`, and selftest updated; `CACHE_VERSION` 140.
+
 - **KUB007** — Kubernetes seccomp profile is Unconfined. Use seccompProfile type RuntimeDefault, or a restricted Localhost profile. Block-mapping and safe/commented-text regressions added; scanner cache version 135.
 
 - **DOS001 ported to JavaScript (fixes #917)** — a

@@ -488,3 +488,9 @@ class ApiHeadersController < ActionController::API
     response.headers["X-Frame-Options"] = "ALLOWALL" # HDR002 (not DENY/SAMEORIGIN)
   end
 end
+
+# --- Issue #919: DOS001 unbounded request body read ---
+post '/up' do
+  data = request.body.read
+  data.length.to_s
+end
