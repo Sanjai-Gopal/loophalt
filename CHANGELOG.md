@@ -6,6 +6,21 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **DOS001 ported to JavaScript (fixes #917)** — a
+  `req.on('data', ...)` handler that accumulates chunks into a
+  string, Buffer or array (`body += chunk`, `chunks.push(chunk)`)
+  with no byte-length guard, and `express.json()` /
+  `bodyParser` middleware configured with `limit: Infinity`
+  (incl. `Number.POSITIVE_INFINITY`), now fire DOS001 (medium,
+  CWE-400): one oversized request is buffered whole in memory.
+  An accumulator guarded by a length check that destroys/aborts
+  the request, a finite `limit:` option, a bare `express.json()`
+  (body-parser's 100kb default), a streamed (not buffered) chunk,
+  and commented-out or quoted sink text stay silent. JS fixtures
+  extended and covered by selftest (411 of 424 supported pairs
+  pinned); `scan --rules` lists DOS001 with `go,py,cs,js`;
+  `CACHE_VERSION` 114.
+
 - **PATH003 ported to JavaScript (fixes #923)** — a `/tmp/` (or
   `os.tmpdir()`) path built from `Math.random()`, `Date.now()` or
   `process.pid` and written with `fs.writeFile`/`writeFileSync`,
