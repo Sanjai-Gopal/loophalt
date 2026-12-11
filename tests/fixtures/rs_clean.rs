@@ -318,6 +318,17 @@ async fn mass_read_only(Json(user): Json<User>) {
 async fn mass_config_safe() {
     let cfg: Config = serde_json::from_str(include_str!("config.json")).unwrap();
     db.insert(cfg).await;
+// Issue #838: LOG001 stays silent — a user id, a token fingerprint,
+// a sensitive word in the message alone, or a guarded value.
+fn log001_rust_clean() {
+    let user_id = "user-42";
+    let fingerprint = "tok_9f8e";
+    log::info!("user {} logged in", user_id);
+    tracing::info!("token fingerprint: {}", fingerprint);
+    println!("Password reset requested");
+    eprintln!("login failed for user {}", user_id);
+    log::warn!("auth token rejected for user {}", user_id);
+    let _ = (user_id, fingerprint);
 }
 
 // libloading with fixed paths (issue #859): literal, literal-var,
