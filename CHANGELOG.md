@@ -6,6 +6,22 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **PATH003 ported to JavaScript (fixes #923)** — a `/tmp/` (or
+  `os.tmpdir()`) path built from `Math.random()`, `Date.now()` or
+  `process.pid` and written with `fs.writeFile`/`writeFileSync`,
+  `createWriteStream` or `open`/`openSync` now fires PATH003 (high,
+  CWE-377): the name is guessable, so a local attacker can pre-create
+  a symlink at that path and redirect the write. The build may sit in
+  a variable (tracked forward in file order, so a reassignment to a
+  safe value clears it), arrive across `+=` statements, or sit inline
+  in the sink call, including template literals and
+  `path.join(os.tmpdir(), ...)`. `fs.mkdtempSync(path.join(os.tmpdir(),
+  'up-'))`, a crypto-random suffix, a fixed literal name, a build
+  with no write, and commented-out code stay silent. JS fixtures
+  added and covered by selftest (409 of 422 supported pairs pinned);
+  `scan --rules` lists PATH003 with `py,js`;
+  `CACHE_VERSION` 112.
+
 - **HDR002 Ruby gate widened to `ActionController::API`
   (issue #854 follow-up)** — the Ruby port merged in #942 gated on
   `ApplicationController` / `ActionController::Base` controllers, so
