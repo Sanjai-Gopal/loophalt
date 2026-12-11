@@ -947,7 +947,7 @@ loophalt/
 ├── README.md
 └── tests/
     ├── selftest.py        # python3 tests/selftest.py
-    └── fixtures/          # 50 fixtures (26 vulnerable + 24 clean)
+    └── fixtures/          # 66 fixtures (30 vulnerable + 30 clean + 6 other)
 ```
 
 ## Contributing
