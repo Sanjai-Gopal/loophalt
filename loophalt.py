@@ -375,6 +375,8 @@ CACHE_VERSION = 122
 # reported and caches need rescanning. Version 134 assigned by the
 # maintainer for this PR, on top of the Python taint scope fix's 122.
 CACHE_VERSION = 134
+# v135: new Kubernetes checks must invalidate previously clean cache entries.
+CACHE_VERSION = 135
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -20731,11 +20733,11 @@ def rule_DOCK005(ctx):
 # commented-out lines never fire (both formats comment with '#').
 # ---------------------------------------------------------------------------
 
-def _iac_lines(ctx):
+def _iac_lines(ctx, include_comments=False):
     """(lineno, line) pairs with blank and comment lines removed."""
     for i, line in enumerate(ctx.lines, 1):
         stripped = line.strip()
-        if stripped and not stripped.startswith("#"):
+        if stripped and (include_comments or not stripped.startswith("#")):
             yield i, line
 
 
@@ -20820,6 +20822,106 @@ def rule_TF004(ctx):
                 "List the specific actions the workload calls "
                 "(e.g. \"s3:GetObject\") and scope Resource to the "
                 "exact ARNs."))
+    return out
+
+
+def _yaml_scalar_text(text, quote=None):
+    """Strip an inline comment without treating quoted # text as a comment."""
+    pos = 0
+    can_quote = True
+    while pos < len(text):
+        char = text[pos]
+        if quote:
+            if quote == '"' and char == "\\":
+                pos += 2
+                continue
+            if char == quote:
+                if quote == "'" and text[pos:pos + 2] == "''":
+                    pos += 2
+                    continue
+                quote = None
+        elif char in "\"'" and can_quote:
+            quote = char
+        elif char == "#" and (pos == 0 or text[pos - 1].isspace()):
+            return text[:pos].strip(), quote
+        if not char.isspace():
+            can_quote = char in "[,"
+        pos += 1
+    return text.strip(), quote
+
+
+def _yaml_block_values(ctx):
+    """Yield block-mapping paths and scalars, excluding YAML text blocks.
+
+    This is a narrow line scanner, not a YAML loader. Flow lists remain
+    scalar text for the calling rule to inspect; aliases are not resolved.
+    """
+    parents = []
+    text_indent = None
+    quote = None
+    flow = None
+    for number, line in _iac_lines(ctx, include_comments=True):
+        if quote is not None:
+            _, quote = _yaml_scalar_text(line, quote)
+            continue
+        indent = len(line) - len(line.lstrip())
+        if text_indent is not None:
+            if indent > text_indent:
+                continue
+            text_indent = None
+        if line.lstrip().startswith("#"):
+            continue
+        if flow is not None:
+            value, _ = _yaml_scalar_text(line)
+            flow[2].append(value)
+            if value.endswith("]"):
+                yield flow[0], flow[1], " ".join(flow[2])
+                flow = None
+            continue
+        match = re.match(r"\s*(?:-\s+)?(?P<key>[\w-]+):\s*(?P<value>.*)$", line)
+        item = re.match(r"\s*-\s+(.+)$", line) if match is None else None
+        # YAML permits a sequence at the same indentation as its key.
+        while parents and (indent < parents[-1][0] or
+                           (indent == parents[-1][0] and item is None)):
+            parents.pop()
+        if match:
+            key = match.group("key")
+            value, quote = _yaml_scalar_text(match.group("value"))
+            path = tuple(key for _, key in parents) + (key,)
+            if quote is not None:
+                continue
+            if re.fullmatch(r"[|>][1-9+-]*", value):
+                text_indent = match.start("key")
+            elif value.startswith("[") and not value.endswith("]"):
+                flow = (number, path, [value])
+            elif value:
+                yield number, path, value
+            else:
+                parents.append((match.start("key"), key))
+        elif item:
+            value, quote = _yaml_scalar_text(item.group(1))
+            if quote is not None:
+                continue
+            if re.fullmatch(r"[|>][1-9+-]*", value):
+                text_indent = indent
+            else:
+                yield number, tuple(key for _, key in parents), value
+        else:
+            parents.clear()
+
+
+def rule_KUB007(ctx):
+    """Kubernetes seccomp profile is Unconfined."""
+    out = []
+    for number, path, value in _yaml_block_values(ctx):
+        if path[-2:] != ("seccompProfile", "type"):
+            continue
+        unsafe = value.strip("\"'") == "Unconfined"
+        if unsafe:
+            out.append(ctx.hit(
+                "KUB007", "high", "Kubernetes seccomp profile is Unconfined", number,
+                "Disabling seccomp removes the syscall filter protecting the host kernel from a compromised container.",
+                "Use seccompProfile type RuntimeDefault, or a restricted Localhost profile."))
     return out
 
 
@@ -21275,6 +21377,7 @@ RULES = [
     ("KUB002", ("yaml",), rule_KUB002),
     ("KUB003", ("yaml",), rule_KUB003),
     ("KUB004", ("yaml",), rule_KUB004),
+    ("KUB007", ("yaml",), rule_KUB007),
     ("XPATH001", ("js", "py", "php", "rb", "cs", "rs"), rule_XPATH001),
     ("SES001", ("php", "py"), rule_SES001),
 
@@ -21328,7 +21431,7 @@ RULE_CWE = {
     # unpinned images (CWE-829).
     "TF001": "CWE-732", "TF002": "CWE-200", "TF003": "CWE-311",
     "TF004": "CWE-284", "KUB001": "CWE-250", "KUB002": "CWE-250",
-    "KUB003": "CWE-200", "KUB004": "CWE-829",
+    "KUB003": "CWE-200", "KUB004": "CWE-829", "KUB007": "CWE-693",
     # SQL injection (CWE-89).
     "SQLI001": "CWE-89", "SQLI002": "CWE-89", "SQLI003": "CWE-89",
     "SQLI004": "CWE-89", "SQLI005": "CWE-89", "SQLI006": "CWE-89", "SQLI007": "CWE-89",
