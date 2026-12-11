@@ -420,3 +420,9 @@ public void VerifyHostKey(object sender, HostKeyEventArgs e)
 {
     if (e.FingerPrint.SequenceEqual(_pinnedKey)) e.CanTrust = true;
 }
+
+// --- Issue #781: CORS002 C# safe counterparts (must stay silent) ---
+public void ConfigureCorsSafe(CorsPolicyBuilder policy)
+{
+    policy.WithOrigins("https://app.example.com").AllowCredentials(); // CORS002-safe: explicit allowlist
+}

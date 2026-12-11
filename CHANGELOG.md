@@ -6,6 +6,14 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **CORS002 ported to C# (fixes #781)** — ASP.NET Core CORS policies
+  calling `AllowAnyOrigin().AllowCredentials()` or
+  `SetIsOriginAllowed(_ => true)` / `SetIsOriginAllowed(origin => true)`
+  now fire CORS002 (high, CWE-942). Explicit origin allowlists
+  (`WithOrigins(...).AllowCredentials()`) and `AllowAnyOrigin()` without
+  credentials stay silent. C# fixtures, `REFERENCE.md`, and selftest
+  updated; `CACHE_VERSION` 139.
+
 - **KUB007** — Kubernetes seccomp profile is Unconfined. Use seccompProfile type RuntimeDefault, or a restricted Localhost profile. Block-mapping and safe/commented-text regressions added; scanner cache version 135.
 
 - **DOS001 ported to JavaScript (fixes #917)** — a

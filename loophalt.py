@@ -377,6 +377,10 @@ CACHE_VERSION = 122
 CACHE_VERSION = 134
 # v135: new Kubernetes checks must invalidate previously clean cache entries.
 CACHE_VERSION = 135
+# v139: CORS002 now checks C# files (issue #781), so previously silent
+# AllowAnyOrigin().AllowCredentials() and SetIsOriginAllowed(_ => true)
+# calls are now reported and caches need rescanning.
+CACHE_VERSION = 139
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -16835,6 +16839,9 @@ _CORS_REFLECT = {
     # CorsLayer::permissive() is the same wildcard-origin setup.
     "rs": re.compile(r"(AllowOrigin::mirror\s*\(|allow_origin\s*\(\s*Any\b|"
           r"AllowOrigin::any\s*\(|CorsLayer::permissive\s*\()"),
+    # ASP.NET Core: SetIsOriginAllowed(_ => true) / SetIsOriginAllowed(origin => true)
+    # reflects any Origin.
+    "cs": re.compile(r"\.SetIsOriginAllowed\s*\(\s*(?:_|\w+)\s*=>\s*true\s*\)"),
 }
 
 _CORS_CRED = {
@@ -16846,6 +16853,7 @@ _CORS_CRED = {
     "rb": re.compile(r"(?i)(Access-Control-Allow-Credentials['\"]?\s*\]?\s*=\s*"
           r"['\"]true['\"]|credentials\s*:\s*true)"),
     "rs": re.compile(r"\.allow_credentials\s*\(\s*true\s*\)"),
+    "cs": re.compile(r"\.AllowCredentials\s*\(\s*\)"),
 }
 
 _CORS_WILD = {
@@ -16860,6 +16868,7 @@ _CORS_WILD = {
           r"origins\s+['\"]\*['\"])"),
     "rs": re.compile(r"(CorsLayer::permissive\s*\(|allow_origin\s*\(\s*Any\b|"
           r"AllowOrigin::any\s*\()"),
+    "cs": re.compile(r"\.AllowAnyOrigin\s*\(\s*\)"),
 }
 
 _CORS002_WHY = ("Reflecting any Origin — or combining credentials with "
@@ -21331,7 +21340,7 @@ RULES = [
     ("TLS003", ("js", "py", "php", "rb", "rs"), rule_TLS003),
     ("TLS004", ("go",), rule_TLS004),
     ("TLS005", ("cs",), rule_TLS005),
-    ("CORS002", ("js", "py", "go", "php", "rb", "rs"), rule_CORS002),
+    ("CORS002", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_CORS002),
     ("CRLF001", ("js", "py", "php", "rb", "cs"), rule_CRLF001),
     ("CRLF002", ("php",), rule_CRLF002),
     ("CMP001", ("js", "py", "go", "php", "rb", "cs"), rule_CMP001),
