@@ -435,7 +435,7 @@ That writes one object per rule with `id`, `languages`, `severity`,
 | <a name="rule-sec004"></a>SEC004 | high | AWS access key ID (`AKIA…`) |
 | <a name="rule-sec005"></a>SEC005 | medium | High-entropy secret-like string (Shannon entropy) |
 | <a name="rule-sec006"></a>SEC006 | critical | Credential in a known provider token format (GitHub `ghp_`/`github_pat_`, GitLab `glpat-`, Stripe `sk_live_`, Slack `xox*`, Google `AIza`, database URIs with embedded passwords) — documentation placeholders stay silent |
-| <a name="rule-sec007"></a>SEC007 | medium | Credential in a URL query string (`?api_key=` / `?token=` / `?password=` passed to `requests.*` / `httpx.*` / `fetch` / `axios` / `Net::HTTP.*` / `HTTParty.*` / `RestClient.*` / `Faraday.*` / `URI.open`) — header and POST-body credentials stay silent |
+| <a name="rule-sec007"></a>SEC007 | medium | Credential in a URL query string (`?api_key=` / `?token=` / `?password=` passed to `requests.*` / `httpx.*` / `fetch` / `axios` / `Net::HTTP.*` / `HTTParty.*` / `RestClient.*` / `Faraday.*` / `URI.open` / `HttpClient.*` / `HttpRequestMessage`) — header and POST-body credentials stay silent |
 | <a name="rule-sqli001"></a>SQLI001 | high | SQL string building — JS/TS (`"…"+`, template literals) |
 | <a name="rule-sqli002"></a>SQLI002 | high | SQL string building — Python (f-strings, `%`, `.format`); also Django `.raw()`/`.extra()` and SQLAlchemy `text()` |
 | <a name="rule-sqli003"></a>SQLI003 | high | SQL string building — Go (`fmt.Sprintf`, concat) |
@@ -475,7 +475,7 @@ That writes one object per rule with `id`, `languages`, `severity`,
 | <a name="rule-eval006"></a>EVAL006 | critical | Python dynamic import (`importlib.import_module` / `__import__`) of a user-controlled module name |
 | <a name="rule-eval007"></a>EVAL007 | critical | Ruby `require` / `require_relative` / `load` with a user-controlled path |
 | <a name="rule-eval008"></a>EVAL008 | critical | JS dynamic `require()` / `import()` of a user-controlled module name |
-| <a name="rule-lib001"></a>LIB001 | high | Python `ctypes.CDLL` / `CDLL.LoadLibrary` on a user-controlled library path — loading a native library from a path the user controls runs arbitrary code |
+| <a name="rule-lib001"></a>LIB001 | high | Python `ctypes.CDLL` / `CDLL.LoadLibrary`, PHP `dl()` and JS `ffi.Library` (ffi-napi) / `koffi.load` / `process.dlopen` on a user-controlled library path — loading a native library from a path the user controls runs arbitrary code |
 | <a name="rule-eval009"></a>EVAL009 | critical | PHP `create_function()` with user-controlled code (eval in disguise) |
 | <a name="rule-disp001"></a>DISP001 | high | Dynamic dispatch on user-controlled input — Ruby `send`/`public_send`/`__send__` with a user-controlled method name, or `.constantize` on a user-controlled class name; PHP `call_user_func()` / `call_user_func_array()` with a tainted callable, variable method calls (`$obj->$method()`), and variable variables (`$$var` / `${$var}`); Python `getattr()` / `setattr()` with a user-controlled attribute name (also `__getattribute__`, `__setattr__`, `operator.attrgetter()`); Go reflect `MethodByName()` with a user-controlled method name; C# `Type.GetMethod()` with a user-controlled method name, and `GetProperty()` / `GetField()` with a user-controlled name used for a set (literal and allowlisted names stay silent) |
 | <a name="rule-ssrf001"></a>SSRF001 | high | HTTP request URL built from user input |
@@ -483,7 +483,7 @@ That writes one object per rule with `id`, `languages`, `severity`,
 | <a name="rule-cors001"></a>CORS001 | medium | Wildcard CORS (`Access-Control-Allow-Origin: *`) |
 | <a name="rule-jwt001"></a>JWT001 | high | JWT decoded without verification (`jwt.decode`; Go `ParseUnverified` / nil key function; Rust `dangerous_insecure_decode` / `Validation::new(Algorithm::None)`; C# `JwtSecurityToken` / `ReadJwtToken`) |
 | <a name="rule-tls001"></a>TLS001 | high | Disabled TLS verification (JS, Python, PHP, Ruby `verify_mode = OpenSSL::SSL::VERIFY_NONE`, Rust `danger_accept_invalid_certs(true)`) |
-| <a name="rule-dbg001"></a>DBG001 | medium | Debug mode enabled (`debug=True`, `DEBUG = True`, Go `net/http/pprof` / `expvar` debug endpoints, Rails `consider_all_requests_local = true`, Ruby `binding.pry` / `byebug` / `debugger`, ASP.NET Core `UseDeveloperExceptionPage()` without an `IsDevelopment()` gate) |
+| <a name="rule-dbg001"></a>DBG001 | medium | Debug mode enabled (`debug=True`, `DEBUG = True`, Go `net/http/pprof` / `expvar` debug endpoints, Rails `consider_all_requests_local = true`, Ruby `binding.pry` / `byebug` / `debugger`, ASP.NET Core `UseDeveloperExceptionPage()` without an `IsDevelopment()` gate, Rust `dbg!()` left in code) |
 | <a name="rule-err001"></a>ERR001 | medium | Stack traces / exception details sent to client |
 | <a name="rule-proto001"></a>PROTO001 | high | Prototype pollution via deep-merge of user input (JS/TS) |
 | <a name="rule-deser001"></a>DESER001 | high | Unsafe deserialization (`pickle`, `shelve`, `unserialize`, `yaml.load`) — PHP `unserialize()` on dynamic data of unknown origin is medium; C# `JsonConvert.DeserializeObject` / `PopulateObject` under `TypeNameHandling.All` / `Auto` / `Arrays` / `Objects` |
@@ -499,13 +499,13 @@ That writes one object per rule with `id`, `languages`, `severity`,
 | <a name="rule-jwt002"></a>JWT002 | high | JWT `none` algorithm / weak secret / verification disabled — Go: `WithValidMethods(["none"])`, `WithoutClaimsValidation()` |
 | <a name="rule-tls002"></a>TLS002 | medium | Weak/outdated TLS versions (SSLv3, TLS 1.0/1.1; Ruby `ssl_version = :TLSv1`) |
 | <a name="rule-cry005"></a>CRY005 | medium | ECB mode or zero/static IV |
-| <a name="rule-log001"></a>LOG001 | medium | Sensitive data (passwords/tokens) written to logs — including C# `ILogger` / Serilog calls |
+| <a name="rule-log001"></a>LOG001 | medium | Sensitive data (passwords/tokens) written to logs — including C# `ILogger` / Serilog calls and Rust `log` / `tracing` macros and `println!` |
 | <a name="rule-log002"></a>LOG002 | medium | Log injection — user input concatenated or interpolated into a log message (CWE-117; C# `ILogger` / Serilog included) |
 | <a name="rule-ldap001"></a>LDAP001 | high | LDAP injection via unescaped input (JS, Python, PHP, Ruby, C#, Rust) |
 | <a name="rule-xpath001"></a>XPATH001 | high | XPath injection — user input concatenated into an XPath expression (Python lxml, JS `document.evaluate`, PHP `DOMXPath::query`, Ruby Nokogiri `.xpath`/`.search`/`.at_xpath`/`.at`, C# `SelectSingleNode`/`XPathNavigator`, Rust sxd-xpath `evaluate_xpath`/`Factory::build`) |
 | <a name="rule-hdr001"></a>HDR001 | medium | Missing security headers (Express/Flask/Go net/http/PHP request handlers/ASP.NET Core minimal APIs/Rust axum and actix-web; app-level heuristic, entrypoint files only except PHP — PHP fires on any request-handling file, with no entrypoint gate) |
 | <a name="rule-hdr002"></a>HDR002 | medium | Security header set with a weak value — HSTS max-age below one year or missing, CSP with 'unsafe-inline'/'unsafe-eval', X-Frame-Options other than DENY/SAMEORIGIN (Express/Flask/Go net/http/PHP header()/Rails response.headers, app-level heuristic) |
-| <a name="rule-ssti001"></a>SSTI001 | high | Server-side template injection — input used AS the template (EJS/Pug/Jinja2/Go templates/Twig/Ruby ERB/Rust Tera/Handlebars) |
+| <a name="rule-ssti001"></a>SSTI001 | high | Server-side template injection — input used AS the template (EJS/Pug/Jinja2/Go templates/Twig/Ruby ERB/Rust Tera/Handlebars/C# RazorLight/Scriban) |
 | <a name="rule-cookie001"></a>COOKIE001 | medium | Cookie set without HttpOnly, or HttpOnly/Secure explicitly disabled (JS/Python/PHP/Rust, Rails `cookies[...]`) |
 | <a name="rule-rand004"></a>RAND004 | medium | `rand()`/`mt_rand()`/`uniqid()` for tokens/secrets (PHP) |
 | <a name="rule-rand005"></a>RAND005 | medium | `rand` for tokens/secrets (Ruby; `SecureRandom` aware) |
@@ -554,7 +554,7 @@ That writes one object per rule with `id`, `languages`, `severity`,
 | <a name="rule-kub003"></a>KUB003 | medium | Kubernetes: pod shares a host namespace (`hostNetwork`/`hostPID`/`hostIPC`) |
 | <a name="rule-kub004"></a>KUB004 | medium | Kubernetes: container image unpinned or `:latest` |
 | <a name="rule-kub007"></a>KUB007 | high | Kubernetes seccomp profile is Unconfined |
-| <a name="rule-tmo001"></a>TMO001 | medium | Go `http.ListenAndServe` / `http.Server` with no timeouts (Slowloris, app-level heuristic) |
+| <a name="rule-tmo001"></a>TMO001 | medium | Go `http.ListenAndServe` / `http.Server`, and Node `http.Server`, with no timeouts (Slowloris, app-level heuristic) |
 | <a name="rule-ses001"></a>SES001 | medium | Session fixation — PHP `session_id()` called with user-controlled input; Python Django login that writes `request.session[...]` after `authenticate()` with no `cycle_key()`/`flush()` (CWE-384) |
 
 Each finding carries: rule id, severity, `file:line`, code snippet, taint
@@ -947,7 +947,7 @@ loophalt/
 ├── README.md
 └── tests/
     ├── selftest.py        # python3 tests/selftest.py
-    └── fixtures/          # 50 fixtures (26 vulnerable + 24 clean)
+    └── fixtures/          # 66 fixtures (30 vulnerable + 30 clean + 6 other)
 ```
 
 ## Contributing

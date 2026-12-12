@@ -12,6 +12,63 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   (medium, CWE-400). Bounded `request.body.read(n)`, `request.content_length`
   guards, and commented-out code stay silent. Ruby fixtures, `REFERENCE.md`,
   `README.md`, and selftest updated; `CACHE_VERSION` 140.
+- **LIB001 ported to JavaScript (fixes #970)** — ffi-napi
+  `ffi.Library(path, {...})`, `koffi.load(path)` and
+  `process.dlopen(module, path)` now fire LIB001 (high, CWE-829)
+  when the library path is tainted, concatenated or
+  template-interpolated. A literal path and an allowlist-resolved
+  name (`ALLOWED_LIBS[req.query.name]`) stay silent, as do
+  commented-out code and the sink named only in a string. JS
+  fixtures extended and covered by selftest (424 of 437 supported
+  pairs pinned); `scan --rules` lists LIB001 with `py,php,js`;
+  `CACHE_VERSION` 167.
+
+- **DBG001 ported to Rust (fixes #930)** — the std `dbg!(...)`
+  macro (also `dbg! { ... }` / `dbg![...]` and `std::dbg!(...)` /
+  `core::dbg!(...)`) left in shipped `.rs` code now fires DBG001
+  (medium, CWE-489): `dbg!` prints the expression, source file and
+  line to stderr, so a call left behind can dump user-controlled
+  values into the logs. A call inside a `#[cfg(test)]` module, in a
+  Cargo integration-test file (`tests/foo.rs`, `*_test.rs`,
+  `*_tests.rs`), in a comment or in a string literal stays silent, as
+  does `my_dbg!` / `x.dbg!` / another path's `dbg!`. Rust fixtures
+  extended and covered by selftest; `scan --rules` lists DBG001 with
+  `js,py,go,php,rb,cs,rs`; `CACHE_VERSION` 143.
+
+- **LIB001 ported to PHP (fixes #924)** — `dl(...)` with a
+  user-controlled extension path now fires LIB001 (high, CWE-829):
+  `dl()` loads a shared extension at runtime and runs its
+  initialisers, so `dl($_GET['ext'])` is arbitrary native code
+  execution. A tainted variable, a concatenated path and a
+  double-quoted interpolation fire; a literal extension name
+  (`dl('gd.so')`), a sink named only in a comment or a string, and
+  method/static calls stay silent. PHP fixtures extended and covered
+  by selftest; `scan --rules` lists LIB001 with `py,php`;
+  `CACHE_VERSION` 142.
+
+- **TMO001 ported to JavaScript (fixes #857)** — Node
+  `http.createServer(...)` / `https.createServer(...)` / `new
+  http.Server(...)` followed by `.listen(...)` now fires TMO001
+  (medium, CWE-400) when no timeout is configured anywhere in the
+  file (`server.timeout = ...`, `server.setTimeout(...)`, or
+  `headersTimeout` / `requestTimeout` as createServer options or
+  property assignments). A server with any timeout set, a server
+  that is created but never started, and other frameworks'
+  `.listen(...)` (Express `app.listen`) stay silent, as do
+  `server.timeout = 0` / `setTimeout(0)` (zero means no timeout).
+  JS fixtures extended and covered by selftest; `scan --rules`
+  lists TMO001 with `go,js`; `CACHE_VERSION` 141.
+
+- **SSTI001 ported to C# (fixes #705)** — `engine.CompileRenderStringAsync(key, template, model)` (RazorLight, the template is the 2nd argument), `engine.CompileRenderAsync(key, model)` with a dynamic key, `Scriban.Template.Parse(template)` and `Engine.Razor.RunCompile / Parse(template, ...)` (RazorEngine) now fire SSTI001 (high, CWE-1336) when the template argument is tainted, concatenated or `$""`-interpolated. A fixed literal template stays silent, as does user data passed only as the model. C# fixtures extended and covered by selftest; `scan --rules` lists SSTI001 with `js,py,go,php,rb,rs,cs`; `CACHE_VERSION` 140.
+
+- **CORS002 ported to C# (fixes #781)** — ASP.NET Core CORS policies
+  calling `AllowAnyOrigin().AllowCredentials()` or
+  `SetIsOriginAllowed(_ => true)` / `SetIsOriginAllowed(origin => true)`
+  now fire CORS002 (high, CWE-942). Explicit origin allowlists
+  (`WithOrigins(...).AllowCredentials()`) and `AllowAnyOrigin()` without
+  credentials stay silent. C# fixtures, `REFERENCE.md`, and selftest
+  updated; `CACHE_VERSION` 139.
+
 
 - **KUB007** — Kubernetes seccomp profile is Unconfined. Use seccompProfile type RuntimeDefault, or a restricted Localhost profile. Block-mapping and safe/commented-text regressions added; scanner cache version 135.
 
@@ -81,6 +138,14 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   config. Python fixtures extended and covered by selftest (408 of
   421 supported pairs pinned); `scan --rules` lists DOS001 with
   `go,py`; `CACHE_VERSION` 111.
+- **LOG001 ported to Rust (fixes #838)** — `log::{trace, debug, info,
+  warn, error}!` / `tracing::{...}!` / `println!` / `eprintln!` /
+  `print!` / `eprint!` now fire LOG001 (medium, CWE-532) when a
+  password, token or secret is passed to the call (as an argument or
+  interpolated into the format string). A user id, a token
+  fingerprint, and a sensitive word in the message alone stay silent.
+  Rust fixtures extended and covered by selftest; `scan --rules`
+  lists LOG001 with `js,py,go,php,rb,cs,rs`; `CACHE_VERSION` 163.
 
 - **LIB002 added for Rust (fixes #859)** — `libloading::Library::new(...)`
   now fires LIB002 (high, CWE-829) when the library path is user
@@ -266,6 +331,19 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   string stay silent. Ruby fixtures extended and covered by
   selftest; `scan --rules` lists XSS005 with `js,go,py,rb`;
   `CACHE_VERSION` 80.
+- **SEC007 ported to C# (fixes #779)** — `HttpClient.GetAsync` /
+  `PostAsync` / `SendAsync` / `GetStringAsync` and
+  `new HttpRequestMessage(...)` now fire SEC007 (medium, CWE-598)
+  when the URL carries a credential-shaped query parameter
+  (`?api_key=` / `?token=` / `?password=` and the other `_SEC007_PARAM`
+  names): a literal, `$"..."`-interpolated, concatenated or
+  variable-built URL, and a request message built with such a URL
+  (the constructor line fires, as does the `SendAsync` of the message
+  variable). A credential in an `Authorization` header or a POST body,
+  and a non-sensitive parameter such as `?page=`, stay silent. C#
+  fixtures extended and covered by selftest; `scan --rules` lists
+  SEC007 with `py,js,rb,cs`; `CACHE_VERSION` 164.
+
 
 - **PERM001 ported to C# (fixes #839)** — a `FileSystemAccessRule`
   granting `Everyone` / `World` / `BUILTIN\Users` (or
@@ -390,6 +468,7 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   a comment or a string. C# fixtures extended and covered by selftest;
   `scan --rules` lists DBG001 with `js,py,go,php,rb,cs`;
   `CACHE_VERSION` 63.
+- **ERR001 ported to C# (fixes #709)** — `return StatusCode(500, ex.Message)`, minimal-API `Results.Problem(ex.ToString())` / `Results.BadRequest(ex.Message)` and `Content(ex.StackTrace)` now fire ERR001 (medium, CWE-209), including the same response helpers when the result is assigned instead of returned (`var problem = Results.Problem(ex.Message)`). A generic message (`StatusCode(500, "Internal error")`) or server-side-only logging (`Console.Error.WriteLine(ex.Message)`) stays silent. C# fixtures extended and covered by selftest; `scan --rules` lists ERR001 with `js,py,go,php,rb,cs`; `CACHE_VERSION` 181.
 
 - **LOG002 ported to C# (fixes #703)** — `ILogger` extension methods (`LogTrace` / `LogDebug` / `LogInformation` / `LogWarning` / `LogError` / `LogCritical` on any receiver) and the static Serilog `Log.Verbose` / `Debug` / `Information` / `Warning` / `Error` / `Fatal` shape now fire LOG002 (medium, CWE-117) when user input is built into the message: `$"User login: {username}"` interpolation (including `$@"..."` / `@$"..."`), `"User login: " + username` concatenation, or a `string.Format(...)` build. A structured template with the value as a parameter (`LogInformation("User login: {Username}", username)`), a bare tainted variable, and a value sanitised with `.Replace("\n", "")` / `.Replace("\r", "")` or URL/HTML encoding stay silent. C# fixtures extended and covered by selftest; `scan --rules` lists LOG002 with `js,py,go,php,rb,cs`; `CACHE_VERSION` 61.
 
@@ -437,6 +516,8 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 - **TLS002 ported to C# (fixes #701)** — `ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls / Tls11`, `SslClientAuthenticationOptions.EnabledSslProtocols = SslProtocols.Tls / Tls10 / Tls11` and `HttpClientHandler.SslProtocols = SslProtocols.Tls10 / Tls11` now fire TLS002 (medium, CWE-327). `SecurityProtocolType.Tls12` and `SslProtocols.Tls12 | SslProtocols.Tls13` stay silent, and `--fix-dry` suggests the TLS 1.2 pin. C# fixtures extended and covered by selftest; `scan --rules` lists TLS002 with `js,py,go,php,rb,cs`; `CACHE_VERSION` 53.
 
 - **MASS001 ported to Go (fixes #714)** — gin `ShouldBindJSON` / `Bind` / `ShouldBind` and `json.NewDecoder(r.Body).Decode` / `json.Unmarshal` of the request body straight into a struct now fire MASS001 (high, CWE-915), as does a decoder held in a variable (`dec := json.NewDecoder(r.Body); dec.Decode(&user)`) and a bind split across lines. Binding into a dedicated DTO/request struct — by variable or declared-type name (`CreateUserRequest`, `...Input`, `...Form`, `...Payload`, `...DTO`) — stays silent, as do a non-pointer target, a decoder fed a non-body source, `Unmarshal` of bytes that are not request-body bytes, and a sink named only in a comment or a string. Go fixtures extended and covered by selftest; `scan --rules` lists MASS001 with `rb,py,go`; `CACHE_VERSION` 56.
+
+- **CRY003 ported to Rust (fixes #696)** — `des::Des` / `Des::new`, `des::TdesEde2` / `TdesEde3` and `rc4::Rc4` / `Rc4::new` uses now fire CRY003 (medium, CWE-327), including the `use des::Des;` / `use rc4::Rc4;` import lines. `aes::Aes128` and `chacha20::ChaCha20Poly1305` stay silent. Rust fixtures extended and covered by selftest; `scan --rules` lists CRY003 with `js,py,go,php,cs,rs`; `CACHE_VERSION` 162.
 
 - **BIND001 ported to C# (fixes #695)** — Kestrel / socket binds to all interfaces now fire BIND001 (medium, CWE-200): `UseUrls("http://0.0.0.0:5000")` and `Urls.Add("http://0.0.0.0:5000")` (including the `http://*:5000` wildcard), `ConfigureKestrel(o => o.ListenAnyIP(5000))` / `Listen(IPAddress.Any, ...)`, and `new TcpListener(IPAddress.Any, port)` / `new IPEndPoint(IPAddress.Any, port)`. `127.0.0.1`, `IPAddress.Loopback` and `ListenLocalhost` stay silent. C# fixtures extended and covered by selftest; `scan --rules` lists BIND001 with `js,py,go,php,rb,rs,cs`; `CACHE_VERSION` 50.
 

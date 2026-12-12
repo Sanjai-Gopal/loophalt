@@ -420,3 +420,51 @@ public void VerifyHostKey(object sender, HostKeyEventArgs e)
 {
     if (e.FingerPrint.SequenceEqual(_pinnedKey)) e.CanTrust = true;
 }
+
+// --- Issue #781: CORS002 C# safe counterparts (must stay silent) ---
+public void ConfigureCorsSafe(CorsPolicyBuilder policy)
+{
+    policy.WithOrigins("https://app.example.com").AllowCredentials(); // CORS002-safe: explicit allowlist
+}
+
+// SSTI001-safe (issue #705): fixed templates, user data only as the model.
+public async Task RenderFixedTemplate(HttpRequest Request)
+{
+    var engine = new RazorLightEngineBuilder().Build();
+    var html = await engine.CompileRenderStringAsync("key", "<h1>Hello</h1>", null);
+    var keyed = await engine.CompileRenderAsync("welcome", null);
+    var parsed = Scriban.Template.Parse("<h1>Hello</h1>");
+    var compiled = RazorEngine.Engine.Razor.RunCompile("<h1>Hello</h1>", "key", null, null);
+    var parsedRazor = RazorEngine.Engine.Razor.Parse("<h1>Hello</h1>", null);
+    var withModel = Scriban.Template.Parse("<h1>{{ name }}</h1>").Render(new { name = Request.Query["name"] });
+// --- Issue #779: SEC007-safe credential placement (C#) ---
+public async Task FetchWithCredentialSafe(string token, string pw)
+{
+    var http = new HttpClient();
+    var request = new HttpRequestMessage(HttpMethod.Get, "https://api.example.com/data");
+    request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+    var resp = await http.SendAsync(request); // SEC007-safe: credential in a header
+    var page = await http.GetAsync("https://api.example.com/data?page=2"); // SEC007-safe: non-sensitive parameter
+    var loginBody = new StringContent("{\"password\": \"" + pw + "\"}");
+    var login = await http.PostAsync("https://api.example.com/login", loginBody); // SEC007-safe: credential in the POST body
+}
+// --- Issue #709: ERR001 stays silent for generic messages / server-side logging ---
+public IActionResult GenericErrorMessage()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine(ex.Message); // ERR001-safe: logged server-side only
+        return StatusCode(500, "Internal error"); // ERR001-safe: generic message
+    }
+}
+
+public IResult GenericProblem()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine(ex.ToString()); // ERR001-safe: logged server-side only
+        return Results.Problem("Something went wrong"); // ERR001-safe: generic message
+    }
+}
