@@ -410,6 +410,11 @@ CACHE_VERSION = 163
 # HttpClient calls whose URL carries a credential query parameter are
 # now reported and caches need rescanning.
 CACHE_VERSION = 164
+# v167: LIB001 now checks JavaScript files (issue #970), so previously
+# silent ffi-napi / koffi / process.dlopen loads of a user-controlled
+# native library path are now reported and caches need rescanning.
+# Version 167 was assigned for this PR by the maintainer.
+CACHE_VERSION = 167
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -8147,10 +8152,91 @@ def _lib001_php(ctx):
                 taint=_taint_note(taint_var, taint_src, "dl")))
     return out
 
+# Node counterparts of the ctypes sinks (issue #970): ffi-napi's
+# ffi.Library(path, {...}), koffi.load(path) and
+# process.dlopen(module, path) load and initialise arbitrary native
+# code from the given path. The path is the first argument except for
+# process.dlopen, where the module object comes first and the path is
+# second. The inline require(...) forms are the same sinks without a
+# named binding.
+_LIB001_JS_SINKS = [
+    ("ffi.Library", r"(?<![\w$.])ffi\s*\.\s*Library", 0),
+    ("ffi.Library",
+     r"require\s*\(\s*['\"]ffi-napi['\"]\s*\)\s*\.\s*Library", 0),
+    ("koffi.load", r"(?<![\w$.])koffi\s*\.\s*load", 0),
+    ("koffi.load",
+     r"require\s*\(\s*['\"]koffi['\"]\s*\)\s*\.\s*load", 0),
+    ("process.dlopen", r"(?<![\w$.])process\s*\.\s*dlopen", 1),
+]
+
+
+def _lib001_js_dynamic(first, ctx, lineno):
+    """(taint_var, taint_src) for a run-time-chosen JS library path,
+    else (None, None), mirroring _lib001_dynamic for Python.
+
+    A bare string literal (or a concatenation of literals) is a fixed
+    path, and a name resolved through an allowlist map
+    (ALLOWED_LIBS[req.query.name]) can only yield a hardcoded value,
+    so both stay silent. Template interpolation, concatenation with a
+    non-literal, a formatted variable and a tainted value all mean
+    the path is chosen at run time (issue #970).
+    """
+    if _fixed_string_expression(first, "js"):
+        return None, None
+    if is_single_string_literal(first) and "${" not in first:
+        return None, None
+    if re.fullmatch(r"[A-Za-z_$][\w$]*\s*\[.*\]", first, re.S):
+        return None, None  # allowlist-resolved name
+    taint_var, taint_src = ctx.flow(first, lineno)
+    dynamic = (
+        "${" in first
+        or re.search(r"""['"`]\s*\+\s*|\+\s*['"`]""", first) is not None
+        or first in ctx.formatted_at(lineno)
+    )
+    if not (dynamic or taint_var or taint_src):
+        return None, None
+    return taint_var, taint_src
+
+
+def _lib001_js(ctx):
+    out = []
+    for i, line in enumerate(ctx.lines, 1):
+        for name, pat, arg_index in _LIB001_JS_SINKS:
+            if not _gated_search(pat + r"\s*\(", line):
+                continue
+            for args in call_args_all(line, pat, lang="js"):
+                parts = _split_top_level_args(args)
+                if len(parts) <= arg_index:
+                    continue
+                first = parts[arg_index].strip()
+                if not first:
+                    continue
+                taint_var, taint_src = _lib001_js_dynamic(first, ctx, i)
+                if taint_var is None and taint_src is None:
+                    continue
+                out.append(ctx.hit(
+                    "LIB001", "high",
+                    "Native library loaded from a user-controlled path "
+                    "(JavaScript)",
+                    i,
+                    "ffi.Library() / koffi.load() / process.dlopen() "
+                    "load a shared library and run its initialisers "
+                    "with the process's privileges — a path the user "
+                    "controls is arbitrary native code execution, the "
+                    "same risk class as an unsafe deserializer.",
+                    "Load only libraries from a fixed, allowlisted "
+                    "directory: resolve the requested name against a "
+                    "hardcoded list and reject anything else.",
+                    taint=_taint_note(taint_var, taint_src, name)))
+    return out
+
+
 def rule_LIB001(ctx):
-    """Native library loaded from a user-controlled path (Python/PHP)."""
+    """Native library loaded from a user-controlled path (Python/PHP/JS)."""
     if ctx.lang == "php":
         return _lib001_php(ctx)
+    if ctx.lang == "js":
+        return _lib001_js(ctx)
     out = []
     sinks = list(_LIB001_SINKS)
     # `from ctypes import CDLL` puts the sink in the module namespace,
@@ -21719,7 +21805,7 @@ RULES = [
     ("EVAL006", ("py",), rule_EVAL006),
     ("EVAL007", ("rb",), rule_EVAL007),
     ("EVAL008", ("js",), rule_EVAL008),
-    ("LIB001", ("py", "php"), rule_LIB001),
+    ("LIB001", ("py", "php", "js"), rule_LIB001),
     ("EVAL009", ("php",), rule_EVAL009),
     ("SSRF001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_SSRF001),
     ("AUTH001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_AUTH001),

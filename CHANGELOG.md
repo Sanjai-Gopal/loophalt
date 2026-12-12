@@ -6,6 +6,17 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
 
 ### Added
 
+- **LIB001 ported to JavaScript (fixes #970)** — ffi-napi
+  `ffi.Library(path, {...})`, `koffi.load(path)` and
+  `process.dlopen(module, path)` now fire LIB001 (high, CWE-829)
+  when the library path is tainted, concatenated or
+  template-interpolated. A literal path and an allowlist-resolved
+  name (`ALLOWED_LIBS[req.query.name]`) stay silent, as do
+  commented-out code and the sink named only in a string. JS
+  fixtures extended and covered by selftest (424 of 437 supported
+  pairs pinned); `scan --rules` lists LIB001 with `py,php,js`;
+  `CACHE_VERSION` 167.
+
 - **DBG001 ported to Rust (fixes #930)** — the std `dbg!(...)`
   macro (also `dbg! { ... }` / `dbg![...]` and `std::dbg!(...)` /
   `core::dbg!(...)`) left in shipped `.rs` code now fires DBG001
