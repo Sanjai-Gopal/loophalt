@@ -331,6 +331,7 @@ CACHE_VERSION = 93
 # response.headers[...] assignments setting weak security-header values
 # in Rails controllers are now reported and caches need rescanning.
 CACHE_VERSION = 101
+
 # v111: DOS001 now checks Python files (issue #916), so previously
 # silent Flask request-body reads with no MAX_CONTENT_LENGTH are now
 # reported and caches need rescanning.
@@ -377,10 +378,28 @@ CACHE_VERSION = 122
 CACHE_VERSION = 134
 # v135: new Kubernetes checks must invalidate previously clean cache entries.
 CACHE_VERSION = 135
-# v142: DOCK007 flags Dockerfile RUN chmod 777/0777/666/0666 (issue #980),
-# so previously silent world-writable Dockerfile permissions are now
-# reported and caches need rescanning.
+# v139: CORS002 now checks C# files (issue #781).
+CACHE_VERSION = 139
+# v140: SSTI001 now checks C# files (issue #705).
+CACHE_VERSION = 140
+# v141: TMO001 now checks JavaScript files (issue #857).
+CACHE_VERSION = 141
+# v142: LIB001 now checks PHP files (issue #924).
 CACHE_VERSION = 142
+# v143: DBG001 now checks Rust files (issue #930).
+CACHE_VERSION = 143
+# v162: CRY003 now checks Rust files (issue #696).
+CACHE_VERSION = 162
+# v163: LOG001 now checks Rust files (issue #838).
+CACHE_VERSION = 163
+# v164: SEC007 now checks C# files (issue #779).
+CACHE_VERSION = 164
+# v167: LIB001 now checks JavaScript files (issue #970).
+CACHE_VERSION = 167
+# v181: ERR001 now checks C# files (issue #709).
+CACHE_VERSION = 181
+# v182: DOCK007 detects world-writable permissions in Dockerfile RUN chmod commands.
+CACHE_VERSION = 182
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -7595,6 +7614,9 @@ _CRY003_PATS = {
     "cs": [re.compile(r"\bDES\.Create\s*\("), re.compile(r"\bTripleDES\.Create\s*\("),
            re.compile(r"\bDESCryptoServiceProvider\b"),
            re.compile(r"\bTripleDESCryptoServiceProvider\b")],
+    "rs": [re.compile(r"\bdes::Des\b"), re.compile(r"\bDes::new\s*\("),
+           re.compile(r"\bTdesEde[23]\b"), re.compile(r"\brc4::Rc4\b"),
+           re.compile(r"\bRc4::new\s*\(")],
 }
 
 
@@ -8052,8 +8074,154 @@ def _lib001_dynamic(first, ctx, lineno):
     return taint_var, taint_src
 
 
+
+_LIB001_PHP_SINK = re.compile(r"(?<![\w$>:])dl\s*\(")
+
+
+def _lib001_php(ctx):
+    """PHP dl() with a user-controlled extension path (issue #924).
+
+    dl() loads a shared extension at runtime and runs its initialisers,
+    so dl($_GET['ext']) is arbitrary native code execution — the PHP
+    counterpart of the ctypes shape above. Flags a tainted argument
+    (superglobal, or a variable assigned from one) and a dynamically
+    built one (concatenation or double-quoted interpolation involving a
+    variable), mirroring the Python dynamic-argument test. A literal
+    path (dl('gd.so')), a bare variable of unknown origin with no
+    taint visible in this file, and method/static/variable-function
+    calls ($obj->dl(), Foo::dl(), $dl(...)) stay silent, as do sinks
+    named only in a comment or a string.
+    """
+    out = []
+    for i, line in enumerate(ctx.lines, 1):
+        code = _strip_line_comment(line, ("//", "#"))
+        matches = list(_LIB001_PHP_SINK.finditer(code))
+        if not matches:
+            continue
+        real_idx = [j for j, m in enumerate(matches)
+                    if not _in_string(code, m.start(), "php")]
+        if not real_idx:
+            continue
+        yields = list(_iter_call_args(ctx.lines, i,
+                                      r"(?<![\w$>:])dl"))
+        for j in real_idx:
+            if j >= len(yields):
+                continue
+            first = _first_arg(yields[j]).strip()
+            if not first or _is_constant_payload(first):
+                continue
+            tainted_here = _php_tainted_asof(ctx.lines, i)
+            taint_var, taint_src = _flow_in(first, tainted_here, "php")
+            dynamic = (
+                # concatenation with a variable: '/usr/lib/' . $name
+                re.search(r"\$[A-Za-z_]\w*\s*\.|\.\s*\$[A-Za-z_]",
+                          first) is not None
+                # double-quoted interpolation: "{$name}.so" / "$name.so"
+                or (first.startswith('"')
+                    and re.search(r"\$[A-Za-z_{]", first) is not None)
+            )
+            if not (dynamic or taint_var or taint_src):
+                continue
+            out.append(ctx.hit(
+                "LIB001", "high",
+                "Native library loaded from a user-controlled path (PHP)",
+                i,
+                "dl() loads a shared extension at runtime and runs its "
+                "initialisers with the process's privileges — a path "
+                "the user controls is arbitrary native code execution, "
+                "the same risk class as an unsafe deserializer.",
+                "Load only extensions from a fixed, allowlisted set: "
+                "resolve the requested name against a hardcoded list "
+                "and reject anything else, or load extensions via "
+                "php.ini instead of dl().",
+                taint=_taint_note(taint_var, taint_src, "dl")))
+    return out
+
+# Node counterparts of the ctypes sinks (issue #970): ffi-napi's
+# ffi.Library(path, {...}), koffi.load(path) and
+# process.dlopen(module, path) load and initialise arbitrary native
+# code from the given path. The path is the first argument except for
+# process.dlopen, where the module object comes first and the path is
+# second. The inline require(...) forms are the same sinks without a
+# named binding.
+_LIB001_JS_SINKS = [
+    ("ffi.Library", r"(?<![\w$.])ffi\s*\.\s*Library", 0),
+    ("ffi.Library",
+     r"require\s*\(\s*['\"]ffi-napi['\"]\s*\)\s*\.\s*Library", 0),
+    ("koffi.load", r"(?<![\w$.])koffi\s*\.\s*load", 0),
+    ("koffi.load",
+     r"require\s*\(\s*['\"]koffi['\"]\s*\)\s*\.\s*load", 0),
+    ("process.dlopen", r"(?<![\w$.])process\s*\.\s*dlopen", 1),
+]
+
+
+def _lib001_js_dynamic(first, ctx, lineno):
+    """(taint_var, taint_src) for a run-time-chosen JS library path,
+    else (None, None), mirroring _lib001_dynamic for Python.
+
+    A bare string literal (or a concatenation of literals) is a fixed
+    path, and a name resolved through an allowlist map
+    (ALLOWED_LIBS[req.query.name]) can only yield a hardcoded value,
+    so both stay silent. Template interpolation, concatenation with a
+    non-literal, a formatted variable and a tainted value all mean
+    the path is chosen at run time (issue #970).
+    """
+    if _fixed_string_expression(first, "js"):
+        return None, None
+    if is_single_string_literal(first) and "${" not in first:
+        return None, None
+    if re.fullmatch(r"[A-Za-z_$][\w$]*\s*\[.*\]", first, re.S):
+        return None, None  # allowlist-resolved name
+    taint_var, taint_src = ctx.flow(first, lineno)
+    dynamic = (
+        "${" in first
+        or re.search(r"""['"`]\s*\+\s*|\+\s*['"`]""", first) is not None
+        or first in ctx.formatted_at(lineno)
+    )
+    if not (dynamic or taint_var or taint_src):
+        return None, None
+    return taint_var, taint_src
+
+
+def _lib001_js(ctx):
+    out = []
+    for i, line in enumerate(ctx.lines, 1):
+        for name, pat, arg_index in _LIB001_JS_SINKS:
+            if not _gated_search(pat + r"\s*\(", line):
+                continue
+            for args in call_args_all(line, pat, lang="js"):
+                parts = _split_top_level_args(args)
+                if len(parts) <= arg_index:
+                    continue
+                first = parts[arg_index].strip()
+                if not first:
+                    continue
+                taint_var, taint_src = _lib001_js_dynamic(first, ctx, i)
+                if taint_var is None and taint_src is None:
+                    continue
+                out.append(ctx.hit(
+                    "LIB001", "high",
+                    "Native library loaded from a user-controlled path "
+                    "(JavaScript)",
+                    i,
+                    "ffi.Library() / koffi.load() / process.dlopen() "
+                    "load a shared library and run its initialisers "
+                    "with the process's privileges — a path the user "
+                    "controls is arbitrary native code execution, the "
+                    "same risk class as an unsafe deserializer.",
+                    "Load only libraries from a fixed, allowlisted "
+                    "directory: resolve the requested name against a "
+                    "hardcoded list and reject anything else.",
+                    taint=_taint_note(taint_var, taint_src, name)))
+    return out
+
+
 def rule_LIB001(ctx):
-    """Native library loaded from a user-controlled path (Python)."""
+    """Native library loaded from a user-controlled path (Python/PHP/JS)."""
+    if ctx.lang == "php":
+        return _lib001_php(ctx)
+    if ctx.lang == "js":
+        return _lib001_js(ctx)
     out = []
     sinks = list(_LIB001_SINKS)
     # `from ctypes import CDLL` puts the sink in the module namespace,
@@ -11349,6 +11517,77 @@ def _dbg001_cs(ctx, why, fix):
     return out
 
 
+_RS_DBG_CALL = re.compile(
+    r"(?<![\w:.])(?:(?:std|core)::)?dbg\s*!\s*[(\[{]")
+
+
+def _dbg001_rs_test_file(path):
+    """True when a Rust path looks like a test target.
+
+    Cargo compiles every .rs file directly under a tests/ directory as
+    an integration test, and *_test.rs / *_tests.rs are test-name
+    conventions; debug calls there are ordinary development practice.
+    A file nested below tests/ (this repo's fixtures, for instance) is
+    not a Cargo test target, so it still counts as shipped code.
+    """
+    parts = [p.lower() for p in re.split(r"[/\\]", path or "") if p]
+    if not parts:
+        return False
+    if parts[-1].endswith(("_test.rs", "_tests.rs")):
+        return True
+    return len(parts) >= 2 and parts[-2] == "tests"
+
+
+def _rs_blank_test_fns(code):
+    """Masked Rust code with test-only function bodies blanked, so a
+    debugging aid kept in a #[test] / #[cfg(test)] function is not
+    read as shipped code."""
+    out = list(code)
+    for m in re.finditer(
+            r"#\[\s*(?:test|cfg\s*\(\s*test\s*\))\s*\]\s*"
+            r"(?:#\[[^\]]*\]\s*)*"
+            r"(?:pub\s+)?(?:async\s+)?fn\s+\w+\s*\([^)]*\)[^{;]*\{",
+            code):
+        depth, i = 1, m.end()
+        while i < len(code) and depth:
+            depth += {"{": 1, "}": -1}.get(code[i], 0)
+            if code[i] != "\n":
+                out[i] = " "
+            i += 1
+    return "".join(out)
+
+
+def _dbg001_rs(ctx, why, fix):
+    """Rust DBG001 on comment-, literal- and test-only-code-stripped code.
+
+    The std dbg! macro prints the expression, source file and line to
+    stderr, so a call left in shipped code writes runtime values
+    (often user-controlled) into the logs. Comments, strings and char
+    literals are blanked first, and #[cfg(test)] module bodies and
+    #[test] function bodies are blanked too, so a commented-out or
+    quoted call and a debugging aid kept in unit tests stay silent.
+    Debug calls in test targets (tests/foo.rs, *_test.rs, *_tests.rs)
+    are silent as well. A macro named by a longer identifier (my_dbg!)
+    or reached through a dot or another path (x.dbg!, foo::dbg!) is
+    not std's dbg! and stays silent.
+    """
+    if _dbg001_rs_test_file(ctx.path):
+        return []
+    code = _rs_mask_strings_and_comments("\n".join(ctx.lines))
+    code = _rs_blank_test_modules(code)
+    code = _rs_blank_test_fns(code)
+    out = []
+    seen_line = 0
+    for m in _RS_DBG_CALL.finditer(code):
+        line = code.count("\n", 0, m.start()) + 1
+        if line == seen_line:
+            continue        # one finding per line
+        seen_line = line
+        out.append(ctx.hit("DBG001", "medium", "Debug mode enabled",
+                           line, why, fix))
+    return out
+
+
 _DBG001_PATS = {
     "js": [re.compile(r"(?i)\bdebug\s*:\s*true\b")],
     "py": [re.compile(r"\bapp\.run\s*\([^)]*debug\s*=\s*True"),
@@ -11378,6 +11617,12 @@ def rule_DBG001(ctx):
             "Set config.consider_all_requests_local = false in "
             "production (env-gated config) and remove binding.pry / "
             "byebug / debugger calls before shipping.")
+    if ctx.lang == "rs":
+        return _dbg001_rs(
+            ctx, why,
+            "Remove dbg! calls before shipping and log through "
+            "tracing/log at an appropriate level when diagnostics "
+            "are needed.")
     pats = _DBG001_PATS
     return regex_rule(
         ctx, "DBG001", "medium", "Debug mode enabled", pats, why,
@@ -11474,6 +11719,19 @@ def rule_ERR001(ctx):
         "go": [r"(?i)(http\.Error|WriteHeader)[^;\n]*err\.Error\(\)"],
         "php": [r"\b(die|echo|print)\s*\(\s*\$e->getMessage\s*\(\s*\)",
                 r"\becho\s+\$e->getMessage\s*\(\s*\)"],
+        # C# (issue #709): ASP.NET Core handlers commonly return the
+        # exception straight to the caller — `return StatusCode(500,
+        # ex.Message)`, minimal-API `Results.Problem(ex.ToString())` /
+        # `Results.BadRequest(ex.Message)` and `Content(ex.StackTrace)`.
+        # The first two patterns cover any `return` carrying the
+        # exception's Message / StackTrace / ToString(); the last two
+        # cover the same response helpers when the result is assigned
+        # instead of returned. A generic message or server-side-only
+        # logging (Console.Error.WriteLine(ex.Message)) stays silent.
+        "cs": [r"\breturn\b[^;\n]*\b(?:ex|e|error|exception|err)\.(?:InnerException\.)?(?:Message|StackTrace)\b",
+               r"\breturn\b[^;\n]*\b(?:ex|e|error|exception|err)\.ToString\s*\(\s*\)",
+               r"\b(?:Results\.(?:Problem|BadRequest|Json|Content)|Problem|StatusCode|Ok|BadRequest|Json|Content|Response\.Write)\s*\([^;\n]*\b(?:ex|e|error|exception|err)\.(?:InnerException\.)?(?:Message|StackTrace)\b",
+               r"\b(?:Results\.(?:Problem|BadRequest|Json|Content)|Problem|StatusCode|Ok|BadRequest|Json|Content|Response\.Write)\s*\([^;\n]*\b(?:ex|e|error|exception|err)\.ToString\s*\(\s*\)"],
     }
     return regex_rule(
         ctx, "ERR001", "medium", "Exception details leaked to client", pats,
@@ -14311,6 +14569,13 @@ _LOG_SINKS = {
         r"\.(LogTrace|LogDebug|LogInformation|LogWarning|LogError"
         r"|LogCritical)\s*\(|"
         r"\bLog\.(Verbose|Debug|Information|Warning|Error|Fatal)\s*\("),
+    # Rust (issue #838): log / tracing level macros plus the std
+    # print macros. The `!` is part of the macro name; bare `info!`
+    # etc. are not matched — a bare macro name is too generic
+    # outside log/tracing.
+    "rs": re.compile(
+        r"\b(?:log|tracing)::(trace|debug|info|warn|error)\s*!|"
+        r"\b(?:println|eprintln|print|eprint)\s*!"),
 }
 _LOG_SENSITIVE = re.compile(
     r"(?i)(?<![\w])(password|passwd|pwd|token|secret|api[_-]?key|"
@@ -15940,8 +16205,176 @@ def _tmo_top_level(inner):
     return "".join(out)
 
 
+# Node http/https server shapes (issue #857). Node's server.timeout
+# defaults to 0 (no socket timeout), so a plain createServer(...).listen(...)
+# with no timeout configured is the JS counterpart of Go's http.Server{}
+# without ReadTimeout / ReadHeaderTimeout. The timeout signals are the
+# three Node offers, documented here rather than picked silently:
+# server.timeout (property assignment), server.setTimeout(...) (method
+# call), and headersTimeout / requestTimeout (createServer options or
+# property assignments). keepAliveTimeout alone does NOT count — like
+# Go's IdleTimeout it only bounds idle keep-alive connections, not
+# slow request headers.
+_TMO_JS_REQUIRE = re.compile(
+    r"(?:const|let|var)\s+(\w+)\s*=\s*require\s*\(\s*['\"]"
+    r"(?:node:)?https?['\"]\s*\)")
+_TMO_JS_REQUIRE_DESTRUCT = re.compile(
+    r"(?:const|let|var)\s*\{\s*([^}]*)\}\s*=\s*require\s*\(\s*['\"]"
+    r"(?:node:)?https?['\"]\s*\)")
+_TMO_JS_IMPORT_DEFAULT = re.compile(
+    r"import\s+(\w+)\s+from\s*['\"](?:node:)?https?['\"]")
+_TMO_JS_IMPORT_NAMESPACE = re.compile(
+    r"import\s*\*\s*as\s+(\w+)\s+from\s*['\"](?:node:)?https?['\"]")
+_TMO_JS_IMPORT_NAMED = re.compile(
+    r"import\s*\{\s*([^}]*)\}\s*from\s*['\"](?:node:)?https?['\"]")
+
+
+def _tmo001_js(ctx):
+    """Node http.Server started with no timeout (Slowloris).
+
+    One finding per file, at the first .listen(...) on a server the
+    file created with no timeout signal anywhere in the file — the
+    file-level absence check the issue prescribes, mirroring the Go
+    branch. A server with any timeout set stays silent, as does a
+    server that is created but never started, and any other
+    framework's .listen(...) (Express app.listen, ...).
+    """
+    raw = "\n".join(ctx.lines)
+    # Blank multi-line /* */ comments and backtick template literals
+    # first (shared with the Go branch): the per-line // strip and
+    # string blanking below cannot see across lines, so a
+    # createServer named only inside one would otherwise
+    # false-positive. Template-literal ${...} interpolation is
+    # blanked too — a server created inside one is not a realistic
+    # shape, and the loss is a false negative, never a false
+    # positive.
+    blanked = _go_blank_multiline(raw)
+    stripped = [_strip_line_comment(line, ("//",), "js")
+                for line in blanked.split("\n")]
+    code = [_strip_strings(line) for line in stripped]
+    text = "\n".join(code)
+    # The http/https module may be bound to any name (const h =
+    # require('http'), import srv from 'node:https', ...): the
+    # qualifier for createServer follows the binding, as with the Go
+    # branch's aliased net/http import. A bare http/https qualifier
+    # counts too. Bindings are read off the comment-stripped lines
+    # with strings intact — string blanking above erases the module
+    # name inside require('http') — and a match starting inside a
+    # string is not a binding.
+    quals = {"http", "https"}
+    creators = set()
+    for line in stripped:
+        for pat in (_TMO_JS_REQUIRE, _TMO_JS_IMPORT_DEFAULT,
+                    _TMO_JS_IMPORT_NAMESPACE):
+            for m in pat.finditer(line):
+                if not _in_string(line, m.start(), "js"):
+                    quals.add(m.group(1))
+        for pat in (_TMO_JS_REQUIRE_DESTRUCT, _TMO_JS_IMPORT_NAMED):
+            for m in pat.finditer(line):
+                if _in_string(line, m.start(), "js"):
+                    continue
+                # A destructured createServer (const { createServer }
+                # = require('http'), import { createServer } from
+                # 'http') creates servers under its own name, or
+                # under an alias (createServer: makeServer).
+                for part in m.group(1).split(","):
+                    part = part.strip()
+                    cm = re.match(r"createServer\s*(?::\s*(\w+))?$",
+                                  part)
+                    if cm:
+                        creators.add(cm.group(1) or "createServer")
+    q = "(?:" + "|".join(re.escape(x) for x in sorted(quals)) + ")"
+    create_alts = [
+        q + r"\s*\.\s*createServer\s*\(",
+        r"new\s+" + q + r"\s*\.\s*Server\s*\(",
+    ]
+    if creators:
+        create_alts.append(
+            r"(?<![\w$.])(?:" + "|".join(
+                re.escape(c) for c in sorted(creators)) + r")\s*\(")
+    create_pat = re.compile("|".join(create_alts))
+    # Server variables: bound from a createServer / new Server call.
+    server_vars = set()
+    var_pat = re.compile(
+        r"(?:(?:const|let|var)\s+)?(\w+)\s*=\s*(?:" +
+        "|".join(create_alts) + r")")
+    for m in var_pat.finditer(text):
+        server_vars.add(m.group(1))
+    # Timeout signals, anywhere in the file (the issue's file-level
+    # absence check): server.timeout = <non-zero>, server.setTimeout(
+    # <non-zero>[, ...]), and headersTimeout / requestTimeout as a
+    # property assignment or a createServer option. A zero value
+    # means no timeout at all and does not silence the rule.
+    configured = False
+    for m in re.finditer(r"\.\s*timeout\s*=\s*(?!=)([^\n;,)]+)", text):
+        if _tmo_value_counts(m.group(1)):
+            configured = True
+            break
+    if not configured:
+        for m in re.finditer(r"\.\s*setTimeout\s*\(\s*([^,)]*)", text):
+            if _tmo_value_counts(m.group(1)):
+                configured = True
+                break
+    if not configured:
+        for m in re.finditer(
+                r"(?:\.\s*)?(?:headersTimeout|requestTimeout)\s*(?:=|:)"
+                r"\s*(?!=)([^\n;,}]+)", text):
+            if _tmo_value_counts(m.group(1)):
+                configured = True
+                break
+    if configured:
+        return []
+    # One finding per file, at the first bare start call: a .listen(...)
+    # on a known server variable, or a chained
+    # createServer(...).listen(...) — the matching close paren of the
+    # creation call is followed by .listen, even across lines.
+    target = None
+    for m in re.finditer(r"(\w+)\s*\.\s*listen\s*\(", text):
+        if m.group(1) in server_vars:
+            target = text.count("\n", 0, m.start()) + 1
+            break
+    if target is None:
+        for m in create_pat.finditer(text):
+            depth = 0
+            j = m.end() - 1  # the creation call's opening paren
+            end = None
+            while j < len(text):
+                ch = text[j]
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        end = j
+                        break
+                j += 1
+            if end is None:
+                continue
+            lm = re.match(r"\s*\.\s*listen\s*\(", text[end + 1:])
+            if lm:
+                dot = text.index(".", end + 1, end + 1 + lm.end())
+                target = text.count("\n", 0, dot) + 1
+                break
+    if target is None:
+        return []
+    return [ctx.hit(
+        "TMO001", "medium",
+        "Node http.Server with no timeout (Slowloris)", target,
+        "http.createServer(...) with no timeout leaves server.timeout "
+        "at its 0 default, so a client that dribbles request headers "
+        "holds a connection forever (Slowloris): a handful of slow "
+        "clients exhausts the server. (Heuristic.)",
+        "Set a timeout on the server, e.g. server.timeout = 5000, "
+        "server.setTimeout(5000), or headersTimeout / requestTimeout "
+        "in the createServer options, sized to the slowest legitimate "
+        "request.")]
+
+
 def rule_TMO001(ctx):
-    """Go HTTP server started with no timeouts (Slowloris)."""
+    """HTTP server started with no timeouts (Slowloris) — Go
+    http.ListenAndServe / http.Server, and Node http.Server."""
+    if ctx.lang == "js":
+        return _tmo001_js(ctx)
     raw = "\n".join(ctx.lines)
     # Blank multi-line /* */ comments and backtick raw strings first:
     # the per-line // strip and string blanking below cannot see
@@ -16127,6 +16560,19 @@ _SSTI_SINKS = {
     "php": [r"->\s*createTemplate", r"Blade::render"],
 }
 
+# C# template engines (issue #705): (sink pattern, index of the
+# template argument). RazorLight takes the template as its 2nd
+# argument (key, template, model); Scriban and RazorEngine take it
+# first. CompileRenderAsync's key selects a pre-registered template,
+# so a dynamic key is the template argument there.
+_SSTI_CS_SINKS = [
+    (r"CompileRenderStringAsync", 1),
+    (r"CompileRenderAsync", 0),
+    (r"Template\.Parse", 0),
+    (r"RunCompile", 0),
+    (r"Razor\.Parse", 0),
+]
+
 _SSTI_WHY = ("Template engines execute the expressions inside the "
              "template string itself. When user input becomes the "
              "template — instead of data passed to a fixed one — "
@@ -16258,6 +16704,44 @@ def rule_SSTI001(ctx):
                         "Server-side template injection (input used as "
                         "template)", i, _SSTI_WHY, _SSTI_FIX))
                     break
+        return out
+    elif ctx.lang == "cs":
+        text = "\n".join(ctx.lines)
+        if ("CompileRenderStringAsync" not in text
+                and "CompileRenderAsync" not in text
+                and "Template.Parse" not in text
+                and "RunCompile" not in text
+                and "Razor.Parse" not in text):
+            return out
+        cs_code = [_code_line(l, "cs") for l in ctx.lines]
+        for i, code in enumerate(cs_code, 1):
+            template_arg = None
+            for pat, idx in _SSTI_CS_SINKS:
+                args = call_args(code, pat, lang="cs")
+                if args is None:
+                    continue
+                parts = _split_top_level_args(args)
+                if len(parts) > idx:
+                    template_arg = parts[idx].strip()
+                break
+            if template_arg is None:
+                continue
+            # Same literal-vs-dynamic logic as the other branches: a
+            # fixed template string stays silent; a tainted,
+            # concatenated or $""-interpolated template fires.
+            if is_string_literal(template_arg):
+                continue
+            taint_var, taint_src = ctx.flow(template_arg, i)
+            if not (taint_var or taint_src
+                    or _cs_interp_present(template_arg)
+                    or re.search(r"\+\s*['\"]|['\"]\s*\+|\$\{|%\s*\(|\.\s*\$",
+                                template_arg)
+                    or re.match(r"f['\"]", template_arg)):
+                continue
+            out.append(ctx.hit(
+                "SSTI001", "high",
+                "Server-side template injection (input used as "
+                "template)", i, _SSTI_WHY, _SSTI_FIX))
         return out
     else:
         sinks = _SSTI_SINKS[ctx.lang]
@@ -16839,6 +17323,9 @@ _CORS_REFLECT = {
     # CorsLayer::permissive() is the same wildcard-origin setup.
     "rs": re.compile(r"(AllowOrigin::mirror\s*\(|allow_origin\s*\(\s*Any\b|"
           r"AllowOrigin::any\s*\(|CorsLayer::permissive\s*\()"),
+    # ASP.NET Core: SetIsOriginAllowed(_ => true) / SetIsOriginAllowed(origin => true)
+    # reflects any Origin.
+    "cs": re.compile(r"\.SetIsOriginAllowed\s*\(\s*(?:_|\w+)\s*=>\s*true\s*\)"),
 }
 
 _CORS_CRED = {
@@ -16850,6 +17337,7 @@ _CORS_CRED = {
     "rb": re.compile(r"(?i)(Access-Control-Allow-Credentials['\"]?\s*\]?\s*=\s*"
           r"['\"]true['\"]|credentials\s*:\s*true)"),
     "rs": re.compile(r"\.allow_credentials\s*\(\s*true\s*\)"),
+    "cs": re.compile(r"\.AllowCredentials\s*\(\s*\)"),
 }
 
 _CORS_WILD = {
@@ -16864,6 +17352,7 @@ _CORS_WILD = {
           r"origins\s+['\"]\*['\"])"),
     "rs": re.compile(r"(CorsLayer::permissive\s*\(|allow_origin\s*\(\s*Any\b|"
           r"AllowOrigin::any\s*\()"),
+    "cs": re.compile(r"\.AllowAnyOrigin\s*\(\s*\)"),
 }
 
 _CORS002_WHY = ("Reflecting any Origin — or combining credentials with "
@@ -18787,6 +19276,13 @@ _SEC007_SINKS = {
            r"HTTParty\.(get|post|put|delete|patch|head)",
            r"RestClient\.(get|post|put|delete|patch)",
            r"Faraday\.(get|post|put|delete|patch)"],
+    # C# HttpClient methods take the URL as the first argument, except
+    # SendAsync (its argument is an HttpRequestMessage — the variable
+    # resolution in _sec007_url_expr reads the URL off the message
+    # construction) and `new HttpRequestMessage(...)` itself, whose URL
+    # is the second argument (handled in rule_SEC007).
+    "cs": [r"\.(GetAsync|PostAsync|SendAsync|GetStringAsync)\s*\(",
+           r"new\s+HttpRequestMessage\s*\("],
 }
 
 
@@ -18863,8 +19359,15 @@ def rule_SEC007(ctx):
             parts = _split_top_level_args(args)
             if not parts:
                 continue
+            url_arg = parts[0]
+            if "HttpRequestMessage" in m.group(0):
+                # `new HttpRequestMessage(method, url)`: the URL is the
+                # second argument, not the first (issue #779).
+                if len(parts) < 2:
+                    continue
+                url_arg = parts[1]
             url_expr = _sec007_url_expr(
-                code_lines, i, prefix, parts[0])
+                code_lines, i, prefix, url_arg)
             if url_expr is None:
                 continue
             pm = _SEC007_PARAM.search(url_expr)
@@ -21319,7 +21822,7 @@ RULES = [
     ("CRY002", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY002),
     ("CRY006", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY006),
     ("CRY007", ("js", "py", "cs", "php", "go", "rb", "rs"), rule_CRY007),
-    ("CRY003", ("js", "py", "go", "php", "cs"), rule_CRY003),
+    ("CRY003", ("js", "py", "go", "php", "cs", "rs"), rule_CRY003),
     ("CRY004", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY004),
     ("EVAL001", ("js", "py", "go", "php"), rule_EVAL001),
     ("EVAL002", ("js",), rule_EVAL002),
@@ -21329,15 +21832,15 @@ RULES = [
     ("EVAL006", ("py",), rule_EVAL006),
     ("EVAL007", ("rb",), rule_EVAL007),
     ("EVAL008", ("js",), rule_EVAL008),
-    ("LIB001", ("py",), rule_LIB001),
+    ("LIB001", ("py", "php", "js"), rule_LIB001),
     ("EVAL009", ("php",), rule_EVAL009),
     ("SSRF001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_SSRF001),
     ("AUTH001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_AUTH001),
     ("CORS001", ("js", "py", "go", "php", "rs"), rule_CORS001),
     ("JWT001", ("js", "py", "php", "go", "rs", "cs"), rule_JWT001),
     ("TLS001", ("js", "py", "php", "rb", "rs"), rule_TLS001),
-    ("DBG001", ("js", "py", "go", "php", "rb", "cs"), rule_DBG001),
-    ("ERR001", ("js", "py", "go", "php", "rb"), rule_ERR001),
+    ("DBG001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_DBG001),
+    ("ERR001", ("js", "py", "go", "php", "rb", "cs"), rule_ERR001),
     ("PROTO001", ("js",), rule_PROTO001),
     ("DESER001", ("js", "py", "php", "cs"), rule_DESER001),
     ("NOSQL001", ("js", "py", "php", "go", "cs", "rs"), rule_NOSQL001),
@@ -21352,19 +21855,19 @@ RULES = [
     ("JWT002", ("js", "py", "php", "go", "rb", "rs", "cs"), rule_JWT002),
     ("TLS002", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_TLS002),
     ("CRY005", ("js", "py", "php", "go", "cs", "rs"), rule_CRY005),
-    ("LOG001", ("js", "py", "go", "php", "rb", "cs"), rule_LOG001),
+    ("LOG001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_LOG001),
     ("LOG002", ("js", "py", "go", "php", "rb", "cs"), rule_LOG002),
     ("LDAP001", ("js", "py", "php", "rb", "cs", "rs"), rule_LDAP001),
     ("HDR001", ("js", "py", "go", "php", "cs", "rs"), rule_HDR001),
     ("HDR002", ("js", "py", "go", "php", "rb"), rule_HDR002),
-    ("SSTI001", ("js", "py", "go", "php", "rb", "rs"), rule_SSTI001),
+    ("SSTI001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_SSTI001),
     ("COOKIE001", ("js", "py", "php", "rb", "rs"), rule_COOKIE001),
     ("RAND004", ("php",), rule_RAND004),
     ("RAND005", ("rb",), rule_RAND005),
     ("TLS003", ("js", "py", "php", "rb", "rs"), rule_TLS003),
     ("TLS004", ("go",), rule_TLS004),
     ("TLS005", ("cs",), rule_TLS005),
-    ("CORS002", ("js", "py", "go", "php", "rb", "rs"), rule_CORS002),
+    ("CORS002", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_CORS002),
     ("CRLF001", ("js", "py", "php", "rb", "cs"), rule_CRLF001),
     ("CRLF002", ("php",), rule_CRLF002),
     ("CMP001", ("js", "py", "go", "php", "rb", "cs"), rule_CMP001),
@@ -21379,7 +21882,7 @@ RULES = [
     ("DISP001", ("rb", "php", "py", "go", "cs"), rule_DISP001),
     ("SEC006", ("js", "py", "go", "php", "rb", "cs", "rs",
                 "tf", "yaml", "docker"), rule_SEC006),
-    ("SEC007", ("py", "js", "rb"), rule_SEC007),
+    ("SEC007", ("py", "js", "rb", "cs"), rule_SEC007),
     ("PERM001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_PERM001),
     ("BIND001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_BIND001),
     ("SSH001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_SSH001),
@@ -21396,7 +21899,7 @@ RULES = [
     ("DOCK004", ("docker",), rule_DOCK004),
     ("DOCK005", ("docker",), rule_DOCK005),
     ("DOCK007", ("docker",), rule_DOCK007),
-    ("TMO001", ("go",), rule_TMO001),
+    ("TMO001", ("go", "js"), rule_TMO001),
     ("XSS007", ("rb",), rule_XSS007),
     ("XSS008", ("cs",), rule_XSS008),
     ("LS001", ("js",), rule_LS001),

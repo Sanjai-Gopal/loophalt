@@ -325,7 +325,7 @@ EXPECTED = {
                    "REDOS001", "REDOS002", "LOG001", "LOG002", "ZIP001", "TLS002", "CRY001", "CRY005",
                    "LDAP001", "CSRF001", "HDR001", "DESER001", "DBG001",
                    "CRY002", "CRY003", "SEC003", "SEC004", "XPATH001", "CRY006", "EVAL005",
-                   "EXTRACT001", "LS001", "MSG001", "CLEAR001", "CRY007", "SEC007", "EVAL008", "TIMEOUT001", "DOS001"},
+                   "EXTRACT001", "LS001", "MSG001", "CLEAR001", "CRY007", "SEC007", "EVAL008", "TIMEOUT001", "DOS001", "TMO001", "LIB001"},
     "ts_vuln.ts": {"SQLI001", "SSRF001", "PATH001", "PATH002", "HDR001"},
     "ts_vuln.mts": {"SQLI001", "SSRF001", "PATH001", "PATH002", "HDR001"},
     "ts_vuln.cts": {"SQLI001", "SSRF001", "PATH001", "PATH002", "HDR001"},
@@ -359,7 +359,7 @@ EXPECTED = {
                      "REDOS001", "REDOS002", "TLS002", "CRY005", "LOG001", "LOG002", "LDAP001",
                      "RAND004", "JWT001", "JWT002", "NOSQL001", "ERR001", "CORS001", "DBG001",
                      "CRY003", "CRY004", "SEC003", "SEC004", "PATH002", "XPATH001", "CRY006",
-                     "DISP001", "ASSERT001", "HDR001", "CLEAR001", "AUTH001", "EXC001", "CSRF001", "SES001", "XSS005"},
+                     "DISP001", "ASSERT001", "HDR001", "CLEAR001", "AUTH001", "EXC001", "CSRF001", "SES001", "XSS005", "LIB001"},
     "blade_vuln.blade.php": {"XSS005"},
     "mail_php.php": {"CRLF002"},
     "hdr002_vuln.php": {"HDR002", "SEC002"},
@@ -378,12 +378,12 @@ EXPECTED = {
                      "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY004", "CRY006", "CRY007", "REDOS001", "ZIP001", "LOG001", "LOG002", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001", "UPL001", "BIND001", "SSTI001", "CORS002", "CSRF002", "DBG001", "AUTH001", "CMP001", "SEC007", "COOKIE001", "XSS005", "HDR002"},
     "ruby_vuln.erb": {"CMD005", "SQLI005", "EVAL004", "DESER003", "RAND005", "XSS007", "SSTI001", "MASS001", "XSS005"},    "cs_vuln.cs": {"CRY004", "CRY005", "SEC006", "CMD006", "SQLI006", "XSS008", "DESER004", "TLS005", "LOG001",
                    "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY001", "CRY002", "CRY003",
-                   "CRY006", "CRY007", "AUTH001", "NOSQL001", "HDR001", "EXC001", "LDAP001", "UPL001", "PATH002", "REDIR001", "JWT001", "SSRF001", "BIND001", "JWT002", "TIMEOUT001", "XPATH001", "XXE001", "TLS002", "CLEAR001", "LOG002", "CMP001", "DBG001", "CRLF001", "ZIP001", "PERM001", "DESER001", "ASSERT001", "DISP001", "XSS005", "DOS001", "SSH001"},
+                   "CRY006", "CRY007", "AUTH001", "NOSQL001", "HDR001", "EXC001", "LDAP001", "UPL001", "PATH002", "REDIR001", "JWT001", "SSRF001", "BIND001", "JWT002", "TIMEOUT001", "XPATH001", "XXE001", "TLS002", "CLEAR001", "LOG002", "CMP001", "DBG001", "CRLF001", "ZIP001", "PERM001", "DESER001", "ASSERT001", "DISP001", "XSS005", "DOS001", "SSH001", "CORS002", "SSTI001", "SEC007", "ERR001"},
     "cs_razor_vuln.cshtml": {"XSS005"},
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
                    "PATH001", "PATH002", "REDOS001", "PERM001", "BIND001", "HDR001", "CORS001", "CORS002", "JWT002", "COOKIE001", "JWT001", "NOSQL001", "SSRF001", "TIMEOUT001", "CRY007", "CRY004",
-                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001", "LIB002"},
+                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001", "LIB002", "DBG001", "CRY003", "LOG001"},
     "Dockerfile_vuln": {"DOCK001", "DOCK002", "DOCK003", "DOCK004", "DOCK005", "DOCK007",
                         "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006"},
     "vue_vuln.vue": {"EVAL001"},
@@ -438,7 +438,7 @@ PINNED_MATRIX = {
     ("CORS001", "go"), ("CORS001", "js"), ("CORS001", "php"), ("CORS001", "py"),
     ("CORS001", "rs"),
     ("CORS002", "go"), ("CORS002", "js"), ("CORS002", "php"), ("CORS002", "py"),
-    ("CORS002", "rb"), ("CORS002", "rs"),
+    ("CORS002", "rb"), ("CORS002", "rs"), ("CORS002", "cs"),
     ("CRLF001", "js"), ("CRLF001", "php"), ("CRLF001", "py"), ("CRLF001", "rb"),
     ("CRLF001", "cs"),
     ("CRLF002", "php"),
@@ -446,7 +446,7 @@ PINNED_MATRIX = {
     ("CRY001", "py"), ("CRY001", "rb"), ("CRY001", "rs"), ("CRY002", "cs"),
     ("CRY002", "go"), ("CRY002", "js"), ("CRY002", "php"), ("CRY002", "py"),
     ("CRY002", "rb"), ("CRY002", "rs"), ("CRY003", "cs"), ("CRY003", "go"),
-    ("CRY003", "js"), ("CRY003", "php"), ("CRY003", "py"), ("CRY004", "go"),
+    ("CRY003", "js"), ("CRY003", "php"), ("CRY003", "py"), ("CRY003", "rs"), ("CRY004", "go"),
     ("CRY004", "cs"), ("CRY004", "js"), ("CRY004", "php"), ("CRY004", "py"), ("CRY004", "rb"),
     ("CRY004", "rs"),
     ("CRY005", "cs"), ("CRY005", "go"),
@@ -455,14 +455,15 @@ PINNED_MATRIX = {
     ("CRY006", "go"), ("CRY006", "js"), ("CRY006", "php"), ("CRY006", "py"),
     ("CRY006", "rb"), ("CRY006", "rs"), ("CRY007", "cs"), ("CRY007", "go"), ("CRY007", "js"),
     ("CRY007", "php"), ("CRY007", "py"), ("CRY007", "rb"), ("CRY007", "rs"), ("CSRF001", "go"), ("CSRF001", "js"),
-    ("CSRF001", "php"), ("CSRF001", "py"), ("CSRF001", "rs"), ("CSRF002", "rb"), ("DBG001", "go"), ("DBG001", "js"),    ("DBG001", "php"), ("DBG001", "py"), ("DBG001", "rb"), ("DBG001", "cs"), ("DESER001", "js"), ("DESER001", "php"), ("DESER001", "py"), ("DESER001", "cs"),
+    ("CSRF001", "php"), ("CSRF001", "py"), ("CSRF001", "rs"), ("CSRF002", "rb"), ("DBG001", "go"), ("DBG001", "js"),    ("DBG001", "php"), ("DBG001", "py"), ("DBG001", "rb"), ("DBG001", "cs"), ("DBG001", "rs"), ("DESER001", "js"), ("DESER001", "php"), ("DESER001", "py"), ("DESER001", "cs"),
     ("DESER002", "js"), ("DESER002", "py"), ("DESER003", "rb"), ("DESER004", "cs"),
     ("DISP001", "cs"), ("DISP001", "go"), ("DISP001", "php"), ("DISP001", "py"), ("DISP001", "rb"), ("DOCK001", "docker"), ("DOCK002", "docker"),
     ("DOCK003", "docker"), ("DOCK004", "docker"), ("DOCK005", "docker"), ("DOCK007", "docker"), ("DOS001", "go"), ("DOS001", "py"), ("DOS001", "cs"), ("DOS001", "js"), ("PLG001", "go"), ("LIB002", "rs"),
     ("ERR001", "go"), ("ERR001", "js"), ("ERR001", "php"), ("ERR001", "py"), ("ERR001", "rb"),
+    ("ERR001", "cs"),
     ("EVAL001", "go"), ("EVAL001", "js"), ("EVAL001", "php"), ("EVAL001", "py"),
     ("EVAL002", "js"), ("EVAL003", "php"), ("EVAL004", "rb"), ("EVAL005", "js"),
-    ("EVAL006", "py"), ("EVAL007", "rb"), ("EVAL008", "js"), ("EVAL009", "php"), ("LIB001", "py"), ("EXC001", "cs"), ("EXC001", "go"), ("EXC001", "js"), ("EXC001", "php"), ("EXC001", "py"), ("EXTRACT001", "js"), ("EXTRACT001", "py"),
+    ("EVAL006", "py"), ("EVAL007", "rb"), ("EVAL008", "js"), ("EVAL009", "php"), ("LIB001", "py"), ("LIB001", "php"), ("LIB001", "js"), ("EXC001", "cs"), ("EXC001", "go"), ("EXC001", "js"), ("EXC001", "php"), ("EXC001", "py"), ("EXTRACT001", "js"), ("EXTRACT001", "py"),
     ("HDR001", "go"), ("HDR001", "js"), ("HDR001", "php"), ("HDR001", "py"),
     ("HDR001", "cs"), ("HDR001", "rs"),
     ("HDR002", "go"), ("HDR002", "js"), ("HDR002", "py"), ("HDR002", "php"), ("HDR002", "rb"), ("JWT001", "cs"), ("JWT001", "go"), ("JWT001", "js"), ("JWT001", "php"), ("JWT001", "py"),
@@ -471,7 +472,7 @@ PINNED_MATRIX = {
     ("JWT002", "rb"), ("KUB001", "yaml"), ("KUB002", "yaml"), ("KUB003", "yaml"),
     ("KUB004", "yaml"), ("KUB007", "yaml"), ("LDAP001", "js"), ("LDAP001", "php"), ("LDAP001", "py"),
     ("LDAP001", "rb"), ("LDAP001", "cs"), ("LDAP001", "rs"), ("LOG001", "go"), ("LOG001", "js"), ("LOG001", "php"),
-    ("LOG001", "py"), ("LOG001", "rb"), ("LOG001", "cs"), ("LOG002", "go"), ("LOG002", "js"), ("LOG002", "php"),
+    ("LOG001", "py"), ("LOG001", "rb"), ("LOG001", "cs"), ("LOG001", "rs"), ("LOG002", "go"), ("LOG002", "js"), ("LOG002", "php"),
     ("LOG002", "py"), ("LOG002", "rb"), ("LOG002", "cs"), ("LS001", "js"), ("MASS001", "go"), ("MASS001", "py"), ("MASS001", "rb"), ("MASS001", "rs"), ("MSG001", "js"),
     ("NOSQL001", "cs"), ("NOSQL001", "go"), ("NOSQL001", "js"), ("NOSQL001", "php"), ("NOSQL001", "py"),
     ("PATH001", "go"), ("PATH001", "js"), ("PATH001", "php"), ("PATH001", "py"), ("PATH001", "rb"),
@@ -493,20 +494,20 @@ PINNED_MATRIX = {
     ("SEC005", "py"), ("SEC005", "rb"), ("SEC005", "rs"),
     ("SEC006", "cs"), ("SEC006", "go"), ("SEC006", "js"), ("SEC006", "php"),
     ("SEC006", "py"), ("SEC006", "rb"), ("SEC006", "rs"),
-    ("SEC007", "js"), ("SEC007", "py"), ("SEC007", "rb"),
+    ("SEC007", "cs"), ("SEC007", "js"), ("SEC007", "py"), ("SEC007", "rb"),
     ("SES001", "php"), ("SES001", "py"),
     ("SQLI001", "js"), ("SQLI002", "py"), ("SQLI003", "go"), ("SQLI004", "php"),
     ("SQLI005", "rb"), ("SQLI006", "cs"), ("SQLI007", "rs"), ("SSH001", "py"),
     ("SSH001", "rs"), ("SSH001", "cs"),
     ("SSRF001", "go"), ("SSRF001", "js"), ("SSRF001", "php"), ("SSRF001", "py"),
-    ("SSRF001", "rb"), ("SSRF001", "cs"), ("SSRF001", "rs"), ("SSTI001", "go"), ("SSTI001", "js"), ("SSTI001", "php"),
+    ("SSRF001", "rb"), ("SSRF001", "cs"), ("SSRF001", "rs"), ("SSTI001", "cs"), ("SSTI001", "go"), ("SSTI001", "js"), ("SSTI001", "php"),
     ("SSTI001", "py"), ("SSTI001", "rb"), ("SSTI001", "rs"), ("TF001", "tf"), ("TF002", "tf"), ("TF003", "tf"), ("TF004", "tf"),
     ("TIMEOUT001", "js"), ("TIMEOUT001", "py"), ("TIMEOUT001", "rb"), ("TIMEOUT001", "rs"), ("TLS001", "js"), ("TLS001", "php"), ("TLS001", "py"),
     ("TLS001", "rb"), ("TLS001", "rs"), ("TLS002", "cs"), ("TLS002", "go"), ("TLS002", "js"),
     ("TLS002", "php"), ("TLS002", "py"), ("TLS002", "rb"), ("TLS002", "rs"), ("TLS003", "js"),
     ("TLS003", "php"), ("TLS003", "py"), ("TLS003", "rb"), ("TLS003", "rs"),
     ("TLS004", "go"),
-    ("TLS005", "cs"), ("TMO001", "go"), ("UPL001", "cs"), ("UPL001", "go"), ("UPL001", "js"),
+    ("TLS005", "cs"), ("TMO001", "go"), ("TMO001", "js"), ("UPL001", "cs"), ("UPL001", "go"), ("UPL001", "js"),
     ("UPL001", "php"), ("UPL001", "py"), ("UPL001", "rb"), ("XPATH001", "js"), ("XPATH001", "php"),
     ("XPATH001", "py"), ("XPATH001", "rb"), ("XSS001", "js"), ("XSS002", "js"), ("XSS003", "js"),
     ("XSS004", "php"), ("XSS005", "cs"), ("XSS005", "go"), ("XSS005", "js"), ("XSS005", "php"), ("XSS005", "py"), ("XSS005", "rb"), ("XSS006", "py"),
@@ -5013,6 +5014,35 @@ class TestFixtures(unittest.TestCase):
         # CORS001 also fires on line 4: allow_origin(Any) is a wildcard
         # origin in its own right, so it is allowed here.
 
+    def test_issue781_cors002_cs(self):
+        """Issue #781: CORS002 C# port — AllowAnyOrigin().AllowCredentials()
+        and SetIsOriginAllowed(_ => true) fire, while an explicit origin
+        allowlist and AllowAnyOrigin() without credentials stay silent."""
+        sys.path.insert(0, ROOT)
+        import loophalt
+
+        def cors_cs(src):
+            with tempfile.NamedTemporaryFile(
+                    suffix=".cs", mode="w", delete=False) as tmp:
+                tmp.write(src)
+                path = tmp.name
+            try:
+                return [f for f in loophalt.scan_file(path)
+                        if f.rule_id == "CORS002"]
+            finally:
+                os.unlink(path)
+
+        self.assertEqual(len(cors_cs(
+            "policy.AllowAnyOrigin().AllowCredentials();\n")), 1)
+        self.assertEqual(len(cors_cs(
+            "policy.SetIsOriginAllowed(_ => true);\n")), 1)
+        self.assertEqual(len(cors_cs(
+            "policy.SetIsOriginAllowed(origin => true);\n")), 1)
+        self.assertEqual(len(cors_cs(
+            'policy.WithOrigins("https://app.example.com").AllowCredentials();\n')), 0)
+        self.assertEqual(len(cors_cs(
+            "policy.AllowAnyOrigin();\n")), 0)
+
     def test_ruby_csrf002_fixture_lines(self):
         """Issue #309: every CSRF002-marked line in ruby_vuln.rb fires
         CSRF002, and no other line in the fixture does."""
@@ -7256,6 +7286,264 @@ class TestFixtures(unittest.TestCase):
                          "same-line timeout assignment before the "
                          "start call must stay silent")
 
+    def test_tmo001_js(self):
+        """Issue #857: TMO001 ported to JavaScript — the issue's
+        vulnerable snippet fires exactly once at the listen call, and
+        each timeout signal (server.timeout, server.setTimeout,
+        headersTimeout / requestTimeout options) stays silent, as do
+        a server that is never started, Express app.listen, and
+        server-shaped text in strings/comments/template literals. A
+        zero timeout (timeout = 0, setTimeout(0)) still fires, and a
+        keepAliveTimeout alone does not silence the rule (like Go's
+        IdleTimeout it only bounds idle keep-alive connections). The
+        check is file-level, as the issue prescribes: a timeout set
+        anywhere in the file silences even a second bare server."""
+        sys.path.insert(0, ROOT)
+        import loophalt
+
+        def tmo_findings(src):
+            with tempfile.NamedTemporaryFile(
+                    suffix=".js", mode="w", delete=False) as tmp:
+                tmp.write(src)
+                path = tmp.name
+            try:
+                return [f for f in loophalt.scan_file(path)
+                        if f.rule_id == "TMO001"]
+            finally:
+                os.unlink(path)
+
+        # The issue's vulnerable snippet.
+        bare = tmo_findings(
+            "const http = require('http');\n"
+            "const server = http.createServer((req, res) => { "
+            "res.end('ok'); });\n"
+            "server.listen(8080);\n")
+        self.assertEqual(len(bare), 1,
+                         "bare Node http.Server must fire exactly once")
+        self.assertEqual(bare[0].line, 3,
+                         "bare Node http.Server must report at its "
+                         "listen call")
+        self.assertEqual(bare[0].severity, "medium",
+                         "TMO001 must be medium")
+
+        # server.timeout = ... stays silent.
+        timeout_prop = tmo_findings(
+            "const http = require('http');\n"
+            "const server = http.createServer((req, res) => { "
+            "res.end('ok'); });\n"
+            "server.timeout = 5000;\n"
+            "server.listen(8080);\n")
+        self.assertEqual(timeout_prop, [],
+                         "server.timeout assignment must stay silent")
+
+        # server.setTimeout(...) stays silent.
+        timeout_method = tmo_findings(
+            "const http = require('http');\n"
+            "const server = http.createServer((req, res) => { "
+            "res.end('ok'); });\n"
+            "server.setTimeout(5000);\n"
+            "server.listen(8080);\n")
+        self.assertEqual(timeout_method, [],
+                         "server.setTimeout must stay silent")
+
+        # headersTimeout / requestTimeout options stay silent.
+        timeout_opts = tmo_findings(
+            "const http = require('http');\n"
+            "const server = http.createServer({ headersTimeout: 60000,"
+            " requestTimeout: 300000 }, (req, res) => { "
+            "res.end('ok'); });\n"
+            "server.listen(8080);\n")
+        self.assertEqual(timeout_opts, [],
+                         "headersTimeout/requestTimeout options must "
+                         "stay silent")
+
+        # A zero timeout means no timeout at all.
+        zero_prop = tmo_findings(
+            "const http = require('http');\n"
+            "const server = http.createServer((req, res) => { "
+            "res.end('ok'); });\n"
+            "server.timeout = 0;\n"
+            "server.listen(8080);\n")
+        self.assertEqual(len(zero_prop), 1,
+                         "server.timeout = 0 must still fire")
+        self.assertEqual(zero_prop[0].line, 4)
+        zero_method = tmo_findings(
+            "const http = require('http');\n"
+            "const server = http.createServer((req, res) => { "
+            "res.end('ok'); });\n"
+            "server.setTimeout(0);\n"
+            "server.listen(8080);\n")
+        self.assertEqual(len(zero_method), 1,
+                         "server.setTimeout(0) must still fire")
+
+        # A chained createServer(...).listen(...) fires at the listen.
+        chained = tmo_findings(
+            "const http = require('http');\n"
+            "http.createServer((req, res) => { res.end('ok'); })"
+            ".listen(8080);\n")
+        self.assertEqual(len(chained), 1,
+                         "chained createServer().listen() must fire "
+                         "exactly once")
+        self.assertEqual(chained[0].line, 2)
+        chained_multi = tmo_findings(
+            "const http = require('http');\n"
+            "http.createServer((req, res) => {\n"
+            "  res.end('ok');\n"
+            "}).listen(8080);\n")
+        self.assertEqual(len(chained_multi), 1,
+                         "multi-line chained listen must fire exactly "
+                         "once")
+        self.assertEqual(chained_multi[0].line, 4)
+        chained_next_line = tmo_findings(
+            "const http = require('http');\n"
+            "http.createServer((req, res) => {\n"
+            "  res.end('ok');\n"
+            "})\n"
+            ".listen(8080);\n")
+        self.assertEqual(len(chained_next_line), 1,
+                         "chained listen on its own line must fire "
+                         "exactly once")
+        self.assertEqual(chained_next_line[0].line, 5)
+
+        # https, node: prefix, aliased require, destructured
+        # createServer, ESM import, and new http.Server all count.
+        https_bare = tmo_findings(
+            "const https = require('https');\n"
+            "const server = https.createServer({}, (req, res) => { "
+            "res.end('ok'); });\n"
+            "server.listen(8443);\n")
+        self.assertEqual(len(https_bare), 1,
+                         "bare https.createServer must fire")
+        node_prefix = tmo_findings(
+            "const http = require('node:http');\n"
+            "const server = http.createServer((req, res) => { "
+            "res.end('ok'); });\n"
+            "server.listen(8080);\n")
+        self.assertEqual(len(node_prefix), 1,
+                         "require('node:http') must fire")
+        aliased = tmo_findings(
+            "const h = require('http');\n"
+            "const server = h.createServer((req, res) => { "
+            "res.end('ok'); });\n"
+            "server.listen(8080);\n")
+        self.assertEqual(len(aliased), 1,
+                         "aliased require('http') must fire")
+        destructured = tmo_findings(
+            "const { createServer } = require('http');\n"
+            "const server = createServer((req, res) => { "
+            "res.end('ok'); });\n"
+            "server.listen(8080);\n")
+        self.assertEqual(len(destructured), 1,
+                         "destructured createServer must fire")
+        destructured_alias = tmo_findings(
+            "const { createServer: make } = require('http');\n"
+            "const server = make((req, res) => { res.end('ok'); });\n"
+            "server.listen(8080);\n")
+        self.assertEqual(len(destructured_alias), 1,
+                         "aliased destructured createServer must fire")
+        esm = tmo_findings(
+            "import http from 'http';\n"
+            "const server = http.createServer((req, res) => { "
+            "res.end('ok'); });\n"
+            "server.listen(8080);\n")
+        self.assertEqual(len(esm), 1,
+                         "ESM import of http must fire")
+        new_server = tmo_findings(
+            "const http = require('http');\n"
+            "const server = new http.Server();\n"
+            "server.listen(8080);\n")
+        self.assertEqual(len(new_server), 1,
+                         "new http.Server() must fire")
+
+        # A server that is never started stays silent.
+        never_started = tmo_findings(
+            "const http = require('http');\n"
+            "const server = http.createServer((req, res) => { "
+            "res.end('ok'); });\n")
+        self.assertEqual(never_started, [],
+                         "a server with no listen call must stay "
+                         "silent")
+
+        # Express app.listen is not an http.Server.
+        express = tmo_findings(
+            "const express = require('express');\n"
+            "const app = express();\n"
+            "app.listen(3000);\n")
+        self.assertEqual(express, [],
+                         "Express app.listen must stay silent")
+
+        # Server-shaped text in strings, comments, and template
+        # literals stays silent.
+        string_only = tmo_findings(
+            "const http = require('http');\n"
+            "const s = \"server.listen(8080)\";\n"
+            "const t = 'http.createServer(handler)';\n")
+        self.assertEqual(string_only, [],
+                         "string-only server shapes must stay silent")
+        comment_only = tmo_findings(
+            "const http = require('http');\n"
+            "// const server = http.createServer(handler);\n"
+            "// server.listen(8080);\n")
+        self.assertEqual(comment_only, [],
+                         "comment-only server shapes must stay silent")
+        block_comment = tmo_findings(
+            "const http = require('http');\n"
+            "/* const server = http.createServer(handler);\n"
+            "   server.listen(8080); */\n")
+        self.assertEqual(block_comment, [],
+                         "block-comment server shapes must stay silent")
+        template_only = tmo_findings(
+            "const http = require('http');\n"
+            "const s = `http.createServer(handler).listen(8080)`;\n")
+        self.assertEqual(template_only, [],
+                         "template-literal server shapes must stay "
+                         "silent")
+
+        # A global setTimeout(...) is not a server timeout.
+        global_timeout = tmo_findings(
+            "const http = require('http');\n"
+            "const server = http.createServer((req, res) => { "
+            "res.end('ok'); });\n"
+            "setTimeout(() => console.log('tick'), 100);\n"
+            "server.listen(8080);\n")
+        self.assertEqual(len(global_timeout), 1,
+                         "a global setTimeout must not silence a bare "
+                         "server")
+
+        # keepAliveTimeout alone does not stop Slowloris.
+        keep_alive_only = tmo_findings(
+            "const http = require('http');\n"
+            "const server = http.createServer({ keepAliveTimeout: "
+            "5000 }, (req, res) => { res.end('ok'); });\n"
+            "server.listen(8080);\n")
+        self.assertEqual(len(keep_alive_only), 1,
+                         "keepAliveTimeout alone must still fire")
+
+        # timeout: is not a Node createServer option.
+        timeout_option = tmo_findings(
+            "const http = require('http');\n"
+            "const server = http.createServer({ timeout: 5000 }, "
+            "(req, res) => { res.end('ok'); });\n"
+            "server.listen(8080);\n")
+        self.assertEqual(len(timeout_option), 1,
+                         "a timeout: createServer option must still "
+                         "fire")
+
+        # File-level check: a timeout anywhere silences even a
+        # second bare server in the same file.
+        second_bare = tmo_findings(
+            "const http = require('http');\n"
+            "const good = http.createServer((req, res) => { "
+            "res.end('ok'); });\n"
+            "good.timeout = 5000;\n"
+            "good.listen(8080);\n"
+            "const bad = http.createServer((req, res) => { "
+            "res.end('ok'); });\n"
+            "bad.listen(8081);\n")
+        self.assertEqual(second_bare, [],
+                         "a timeout anywhere in the file silences "
+                         "the file-level check")
+
     def test_issue302_timeout001_js(self):
         """Issue #302: TIMEOUT001 ported to JavaScript — a bare
         fetch() / axios call fires, the same call with an explicit
@@ -7933,12 +8221,63 @@ class TestFixtures(unittest.TestCase):
             finally:
                 os.unlink(path)
 
+    def test_cry003_rust_des_rc4(self):
+        """CRY003 (fixes #696): the Rust port flags des / rc4 crate
+        ciphers — Des::new, TdesEde2/TdesEde3 and Rc4::new, including
+        their `use` lines — while AES and ChaCha20 stay silent."""
+        sys.path.insert(0, ROOT)
+        import loophalt
+        src = ("use des::Des;\n"                                  # 1 CRY003
+               "use rc4::Rc4;\n"                                  # 2 CRY003
+               "use aes::Aes128;\n"                                # 3
+               "fn f(key: &[u8]) {\n"                             # 4
+               "    let _des = Des::new(key.into());\n"           # 5 CRY003
+               "    let _tdes = des::TdesEde3::new(key.into());\n" # 6 CRY003
+               "    let _tdes2 = TdesEde2::new(key.into());\n"     # 7 CRY003
+               "    let mut _rc4 = Rc4::new(key.into());\n"       # 8 CRY003
+               "    let _rc4b = rc4::Rc4::new(key.into());\n"     # 9 CRY003
+               "    let _aes = Aes128::new(key.into());\n"        # 10
+               "    let _chacha = chacha20::ChaCha20Poly1305::new(key.into());\n"  # 11
+               "}\n")
+        with tempfile.NamedTemporaryFile(
+                suffix=".rs", mode="w", delete=False) as tmp:
+            tmp.write(src)
+            path = tmp.name
+        try:
+            findings = loophalt.scan_file(path)
+            got = {(f.rule_id, f.line, f.severity) for f in findings
+                   if f.rule_id == "CRY003"}
+            self.assertEqual(
+                got,
+                {("CRY003", 1, "medium"), ("CRY003", 2, "medium"),
+                 ("CRY003", 5, "medium"), ("CRY003", 6, "medium"),
+                 ("CRY003", 7, "medium"), ("CRY003", 8, "medium"),
+                 ("CRY003", 9, "medium")},
+                f"CRY003 Rust mismatch (got {sorted(got)})")
+        finally:
+            os.unlink(path)
+        # Fixture lines marked CRY003 must fire on their own line.
+        _code, findings = scan(os.path.join(FIX, "rs_vuln.rs"))
+        hits = {f["line"] for f in findings if f["rule_id"] == "CRY003"}
+        with open(os.path.join(FIX, "rs_vuln.rs"), encoding="utf-8") as fh:
+            lines = fh.readlines()
+        expected_lines = {
+            i for i, line in enumerate(lines, 1)
+            if line.rstrip().endswith("// CRY003")
+        }
+        self.assertTrue(expected_lines.issubset(hits),
+                        f"CRY003 missing from fixture lines "
+                        f"{sorted(expected_lines - hits)}")
+        self.assertEqual({f["severity"] for f in findings
+                          if f["rule_id"] == "CRY003"}, {"medium"})
+
     def test_sec007_credential_in_url_query(self):
-        """SEC007 (fixes #571): a credential in a URL query string
-        fires — the variable, taint and literal shapes — while the
-        same credential in an Authorization header, a non-sensitive
-        query parameter or a POST body stays silent. The message
-        names the query parameter found."""
+        """SEC007 (fixes #571; C# port fixes #779): a credential in a
+        URL query string fires — the variable, taint and literal
+        shapes, plus the C# HttpClient / HttpRequestMessage shapes —
+        while the same credential in an Authorization header, a
+        non-sensitive query parameter or a POST body stays silent. The
+        message names the query parameter found."""
         sys.path.insert(0, ROOT)
         import loophalt
         cases = {
@@ -7980,7 +8319,29 @@ class TestFixtures(unittest.TestCase):
                      ("SEC007", 7, "medium"), ("SEC007", 8, "medium"),
                      ("SEC007", 9, "medium"), ("SEC007", 10, "medium"),
                      ("SEC007", 11, "medium"), ("SEC007", 14, "medium")}),
-        }
+            # C# (issue #779): HttpClient GetAsync / PostAsync /
+            # GetStringAsync take the URL first; SendAsync takes an
+            # HttpRequestMessage, whose URL is its second argument —
+            # the constructor line itself fires, and so does the send
+            # of a message variable built with a credential URL.
+            ".cs": ("using System.Net.Http;\n"
+                    "public class C {\n"
+                    "    public async Task Run(string token, string apiKey) {\n"
+                    "        var http = new HttpClient();\n"
+                    "        var r1 = await http.GetAsync(\"https://api.example.com/data?api_key=sk-live-9f2c4a7d1e5b8a3c\");\n"
+                    "        var r2 = await http.GetAsync($\"https://api.example.com/data?token={token}\");\n"
+                    "        var keyUrl = \"https://api.example.com/data?api_key=\" + apiKey;\n"
+                    "        var r3 = await http.PostAsync(keyUrl, null);\n"
+                    "        var request = new HttpRequestMessage(HttpMethod.Get, \"https://api.example.com/data?password=hunter2\");\n"
+                    "        var r4 = await http.SendAsync(request);\n"
+                    "        var r5 = await http.GetStringAsync(\"https://api.example.com/data?access_token=tok123\");\n"
+                    "        var r6 = await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, \"https://api.example.com/data?token=zzz\"));\n"
+                    "    }\n"
+                    "}\n",
+                    {("SEC007", 5, "medium"), ("SEC007", 6, "medium"),
+                     ("SEC007", 8, "medium"), ("SEC007", 9, "medium"),
+                     ("SEC007", 10, "medium"), ("SEC007", 11, "medium"),
+                     ("SEC007", 12, "medium")}),        }
         for suffix, (src, expected) in cases.items():
             with tempfile.NamedTemporaryFile(
                     suffix=suffix, mode="w", delete=False) as tmp:
@@ -8026,7 +8387,19 @@ class TestFixtures(unittest.TestCase):
                     "HTTParty.get(\"https://api.example.com/data?page=2\", timeout: 10)\n"
                     "RestClient.post(\"https://api.example.com/login\", { password: pw })\n"
                     "Faraday.get(\"https://api.example.com/health\")\n"),
-        }
+            ".cs": ("using System.Net.Http;\n"
+                    "public class C {\n"
+                    "    public async Task Run(string token, string pw) {\n"
+                    "        var http = new HttpClient();\n"
+                    "        http.Timeout = System.TimeSpan.FromSeconds(30);\n"
+                    "        var request = new HttpRequestMessage(HttpMethod.Get, \"https://api.example.com/data\");\n"
+                    "        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(\"Bearer\", token);\n"
+                    "        var resp = await http.SendAsync(request);\n"
+                    "        var page = await http.GetAsync(\"https://api.example.com/data?page=2\");\n"
+                    "        var loginBody = new StringContent(\"{\\\"password\\\": \\\"\" + pw + \"\\\"}\");\n"
+                    "        var login = await http.PostAsync(\"https://api.example.com/login\", loginBody);\n"
+                    "    }\n"
+                    "}\n"),        }
         for suffix, src in clean.items():
             with tempfile.NamedTemporaryFile(
                     suffix=suffix, mode="w", delete=False) as tmp:
@@ -8039,6 +8412,70 @@ class TestFixtures(unittest.TestCase):
                     f"{suffix}: SEC007 fired on a safe credential placement")
             finally:
                 os.unlink(path)
+
+    def test_err001_csharp(self):
+        """ERR001 (fixes #709): an ASP.NET Core handler returning the
+        exception — `return StatusCode(500, ex.Message)`,
+        `Results.Problem(ex.ToString())`, `Results.BadRequest(ex.Message)`
+        and `Content(ex.StackTrace)` — fires, while a generic message
+        with the full error logged server-side stays silent."""
+        sys.path.insert(0, ROOT)
+        import loophalt
+        src = (
+            "public IActionResult Get()\n"                                  # 1
+            "{\n"                                                            # 2
+            "    try { throw new Exception(\"boom\"); }\n"                   # 3
+            "    catch (Exception ex) { return StatusCode(500, ex.Message); }\n"  # 4 ERR001
+            "}\n"                                                            # 5
+            "public IResult Post()\n"                                       # 6
+            "{\n"                                                            # 7
+            "    try { throw new Exception(\"boom\"); }\n"                   # 8
+            "    catch (Exception ex) { return Results.Problem(ex.ToString()); }\n"  # 9 ERR001
+            "}\n"                                                            # 10
+            "public IResult Bad()\n"                                        # 11
+            "{\n"                                                            # 12
+            "    try { throw new Exception(\"boom\"); }\n"                   # 13
+            "    catch (Exception ex) { return Results.BadRequest(ex.Message); }\n"  # 14 ERR001
+            "}\n"                                                            # 15
+            "public IActionResult Stack()\n"                                # 16
+            "{\n"                                                            # 17
+            "    try { throw new Exception(\"boom\"); }\n"                   # 18
+            "    catch (Exception ex) { return Content(ex.StackTrace); }\n"  # 19 ERR001
+            "}\n"                                                            # 20
+            "public IResult Assigned()\n"                                   # 21
+            "{\n"                                                            # 22
+            "    try { throw new Exception(\"boom\"); }\n"                   # 23
+            "    catch (Exception ex)\n"                                    # 24
+            "    {\n"                                                        # 25
+            "        var problem = Results.Problem(ex.Message);\n"          # 26 ERR001
+            "        return problem;\n"                                      # 27
+            "    }\n"                                                        # 28
+            "}\n"                                                            # 29
+            "public IActionResult Safe()\n"                                 # 30
+            "{\n"                                                            # 31
+            "    try { throw new Exception(\"boom\"); }\n"                   # 32
+            "    catch (Exception ex)\n"                                    # 33
+            "    {\n"                                                        # 34
+            "        Console.Error.WriteLine(ex.Message);\n"                # 35 silent
+            "        return StatusCode(500, \"Internal error\");\n"          # 36 silent
+            "    }\n"                                                        # 37
+            "}\n"                                                            # 38
+        )
+        with tempfile.NamedTemporaryFile(
+                suffix=".cs", mode="w", delete=False) as tmp:
+            tmp.write(src)
+            path = tmp.name
+        try:
+            findings = loophalt.scan_file(path)
+            got = {(f.rule_id, f.line, f.severity) for f in findings
+                   if f.rule_id == "ERR001"}
+            self.assertEqual(
+                got, {("ERR001", 4, "medium"), ("ERR001", 9, "medium"),
+                      ("ERR001", 14, "medium"), ("ERR001", 19, "medium"),
+                      ("ERR001", 26, "medium")},
+                f"ERR001 C# mismatch (got {sorted(got)})")
+        finally:
+            os.unlink(path)
 
     def test_ruby_review_fixes(self):
         """Ruby review fixes (PR #187): Sourcery/CodeRabbit findings —
@@ -11778,6 +12215,73 @@ class TestDeser004Cs(unittest.TestCase):
         self.assertEqual(got, [])
 
 
+class TestLog001Rs(unittest.TestCase):
+    """LOG001 on Rust (issue #838): log / tracing macros and the std
+    print macros writing a password/token/secret to the log."""
+
+    def _log_findings(self, source):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "app.rs")
+            with open(path, "w") as fh:
+                fh.write(source)
+            _, findings = scan(path)
+        return [f for f in findings if f["rule_id"] == "LOG001"]
+
+    def test_log_macro_password_flagged_medium(self):
+        got = self._log_findings(
+            'log::info!("login attempt with password {}", password);\n')
+        self.assertEqual([f["severity"] for f in got], ["medium"],
+                         f"expected one medium LOG001 (got {got})")
+
+    def test_tracing_macro_token_flagged(self):
+        got = self._log_findings(
+            'tracing::warn!("auth failed, token {}", token);\n')
+        self.assertEqual(len(got), 1,
+                         f"expected one LOG001 (got {got})")
+
+    def test_println_secret_flagged(self):
+        got = self._log_findings(
+            'println!("secret is {}", secret);\n')
+        self.assertEqual(len(got), 1,
+                         f"expected one LOG001 (got {got})")
+
+    def test_interpolated_password_flagged(self):
+        got = self._log_findings(
+            'log::debug!("login failed for {password}");\n')
+        self.assertEqual(len(got), 1,
+                         f"expected one LOG001 (got {got})")
+
+    def test_non_sensitive_value_not_flagged(self):
+        got = self._log_findings(
+            'log::info!("user {} logged in", user_id);\n')
+        self.assertEqual(got, [])
+
+    def test_token_fingerprint_not_flagged(self):
+        got = self._log_findings(
+            'tracing::info!("token fingerprint: {}", fingerprint);\n')
+        self.assertEqual(got, [])
+
+    def test_sensitive_word_in_message_only_not_flagged(self):
+        # The word "password" in the message template alone, with no
+        # sensitive value logged, is not a leak.
+        got = self._log_findings(
+            'log::info!("Password reset requested");\n')
+        self.assertEqual(got, [])
+
+    def test_fixture_marked_lines_fire(self):
+        # Fixture lines marked LOG001 must fire on their own line.
+        _code, findings = scan(os.path.join(FIX, "rs_vuln.rs"))
+        hits = {f["line"] for f in findings if f["rule_id"] == "LOG001"}
+        with open(os.path.join(FIX, "rs_vuln.rs"), encoding="utf-8") as fh:
+            lines = fh.readlines()
+        expected_lines = {
+            i for i, line in enumerate(lines, 1)
+            if line.rstrip().endswith("// LOG001")
+        }
+        self.assertTrue(expected_lines.issubset(hits),
+                        f"LOG001 missing from fixture lines {sorted(expected_lines - hits)}")
+
+
 class TestXpath001(unittest.TestCase):
     """XPATH001 (issue #161): XPath injection via user input in queries
     (Python lxml, JS document.evaluate, PHP DOMXPath::query, Ruby
@@ -13123,6 +13627,7 @@ class TestCache(unittest.TestCase):
         (issue #835), and to 89 when ASSERT001 was ported to C#
         (issue #851), and to 90 when
         CLEAR001 was ported to Rust (issue #840), and to 91 when DISP001 was ported to C#
+
         (issue #846), to 92 when XSS005 was ported to C#
         (issue #848), to 93 when MASS001 was ported to Rust
         (issue #915), to 101 when HDR002 was ported to Ruby
@@ -13138,16 +13643,28 @@ class TestCache(unittest.TestCase):
         Python (issue #927), and to 122 when Python taint
         learned function scope (issue #389), and to 134 when
         LIB002 was added for Rust (issue #859, version assigned
-        by the maintainer for this PR); the version-3
+        by the maintainer for this PR), and to 135 for the new
+        Kubernetes checks, and to 139 when CORS002 was ported
+        to C# (issue #781), and to 140 when SSTI001 was ported
+        to C# (issue #705), and to 141 when TMO001 was ported
+        to JavaScript (issue #857), and to 142 when
+        LIB001 was ported to PHP (issue #924), and to 143 when DBG001
+        was ported to Rust (issue #930), and to 162 when
+        CRY003 was ported to Rust (issue #696; version reserved
+        by the maintainer for this PR), and to 163 when LOG001
+        was ported to Rust (issue #838), and to 164 when SEC007 was
+        ported to C# (issue #779), and to 167 when LIB001 was
+        ported to JavaScript (issue #970; version assigned by
+        the maintainer for this PR), and to 181 when ERR001 was
+        ported to C# (issue #709); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 142,
-                         "CACHE_VERSION must be 142 after DOCK007 (issue #980) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 182,
+                         "CACHE_VERSION must be 182 after DOCK007 and ERR001 C# port (issue #709) landed on top of the LIB001 JS port (issue #970) landed on top of the SEC007 C# port (issue #779) landed on top of the LOG001 Rust port (issue #838) landed on top of the CRY003 Rust port (issue #696) landed on top of the DBG001 Rust port (issue #930) landed on top of the LIB001 PHP port (issue #924) landed on top of the TMO001 JS port (issue #857) landed on top of the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
-                         "(issue #720) landed on top of the PERM001 C# port "
-                         "(issue #839) landed on top of the XPATH001 Rust port "
+                         "(issue #720) landed on top of the PERM001 C# port "                         "(issue #839) landed on top of the XPATH001 Rust port "
                          "(issue #837) landed on top of the CMP001 C# port "
                          "(issue #693) landed on top of the TLS002 Rust port "
                          "(issue #841) landed on top of the XSS005 Python port "
@@ -13168,13 +13685,13 @@ class TestCache(unittest.TestCase):
                          "port (issue #703) landed on top of the SSH001 Rust "
                          "port (issue #784) landed on top of the CLEAR001 "
                          "C# port (issue #785) landed on top of cache-entry "
-                         "validation (issue #727) landed on top of the "
-                         "CRY004 Rust port (issue #698) landed on top of the "
-                         "MASS001 Go port (issue #714) landed on top of the "
-                         "SSTI001 Rust port (issue #706) landed on top of the "
-                         "CRY004 C# port (issue #697) landed on top of the "
-                         "TLS002 C# port (issue #701) landed on top of the "
-                         "LOG001 C# port "
+                         "validation (issue #727) landed on top of the CRY004 "
+                         "Rust port (issue #698) landed on top of the MASS001 "
+                         "Go port (issue #714) landed on top of the SSTI001 "
+                         "Rust port (issue #706) landed on top of the CRY004 "
+                         "C# port (issue #697) landed on top of the TLS002 "
+                         "C# port (issue #701) landed on top of the LOG001 "
+                         "C# port "
                          "(issue #590) landed on top of the CRY007 Rust "
                          "port (issue #699) landed on top of the BIND001 C# "
                          "port (issue #695) landed on top of the TIMEOUT001 Rust "
@@ -18691,6 +19208,128 @@ class TestIssue723Lib001(unittest.TestCase):
                              "expected no LIB001 for:\n" + code)
 
 
+class TestLib001Php(unittest.TestCase):
+    """dl() loads a shared extension at runtime, so a user-controlled
+    path is arbitrary native code execution; a fixed, literal
+    extension name is a normal dependency (issue #924)."""
+
+    @staticmethod
+    def _scan_php(code):
+        with tempfile.NamedTemporaryFile(suffix=".php", mode="w",
+                                         delete=False) as tmp:
+            tmp.write("<?php\n" + code)
+            path = tmp.name
+        try:
+            _code, findings = scan(path)
+        finally:
+            os.unlink(path)
+        return [f for f in findings if f["rule_id"] == "LIB001"]
+
+    def test_user_controlled_extension_paths_flag_high(self):
+        for code in (
+            "dl($_GET['ext']);\n",
+            "$ext = $_REQUEST['ext'];\ndl($ext);\n",
+            "dl('/usr/lib/php/' . $_POST['ext']);\n",
+            "dl('/usr/lib/php/' . $name);\n",
+            "dl(\"{$_GET['ext']}.so\");\n",
+        ):
+            hits = self._scan_php(code)
+            self.assertEqual(len(hits), 1,
+                             "expected one LIB001 for:\n" + code)
+            self.assertEqual(hits[0]["severity"], "high")
+            self.assertEqual(hits[0]["cwe"], "CWE-829")
+
+    def test_literal_extension_paths_stay_silent(self):
+        for code in (
+            "dl('gd.so');\n",
+            'dl("mbstring.so");\n',
+            "// dl($_GET['ext']);\n",
+            "$note = 'dl($_GET[ext])';\n",
+            "$ext = 'gd.so';\ndl($ext);\n",
+            "$obj->dl($_GET['ext']);\n",
+        ):
+            self.assertEqual(self._scan_php(code), [],
+                             "expected no LIB001 for:\n" + code)
+
+
+class TestIssue970Lib001Js(unittest.TestCase):
+    """Issue #970: LIB001 ported to JS — ffi-napi ffi.Library(),
+    koffi.load() and process.dlopen() load and initialise arbitrary
+    native code from the given path, so a user-controlled path is
+    native code execution; a literal or allowlist-resolved path is a
+    normal dependency."""
+
+    @staticmethod
+    def _scan_js(code):
+        with tempfile.NamedTemporaryFile(suffix=".js", mode="w",
+                                         delete=False) as tmp:
+            tmp.write(code)
+            path = tmp.name
+        try:
+            _code, findings = scan(path)
+        finally:
+            os.unlink(path)
+        return [f for f in findings if f["rule_id"] == "LIB001"]
+
+    def test_user_controlled_library_paths_flag_high(self):
+        for code in (
+            "const ffi = require('ffi-napi');\n"
+            "app.get('/load', (req, res) => {\n"
+            "  const lib = ffi.Library(req.query.path, {});\n});\n",
+            "const koffi = require('koffi');\n"
+            "app.get('/load', (req, res) => {\n"
+            "  const p = req.query.lib;\n"
+            "  const lib = koffi.load(p);\n});\n",
+            "app.get('/load', (req, res) => {\n"
+            "  process.dlopen(module, req.query.path);\n});\n",
+            "const ffi = require('ffi-napi');\n"
+            "app.get('/load', (req, res) => {\n"
+            "  ffi.Library('/opt/libs/' + req.query.name, {});\n});\n",
+            "const koffi = require('koffi');\n"
+            "app.get('/load', (req, res) => {\n"
+            "  koffi.load(`/opt/libs/${req.query.name}.so`);\n});\n",
+            "app.get('/load', (req, res) => {\n"
+            "  require('ffi-napi').Library(req.query.path, {});\n});\n",
+        ):
+            hits = self._scan_js(code)
+            self.assertEqual(len(hits), 1,
+                             "expected one LIB001 for:\n" + code)
+            self.assertEqual(hits[0]["severity"], "high")
+            self.assertEqual(hits[0]["cwe"], "CWE-829")
+
+    def test_literal_and_allowlisted_paths_stay_silent(self):
+        for code in (
+            "const ffi = require('ffi-napi');\n"
+            "ffi.Library('/usr/lib/libm.so.6', {});\n",
+            "const koffi = require('koffi');\n"
+            "koffi.load('libssl.so');\n",
+            "process.dlopen(module, './build/Release/addon.node');\n",
+            "const ffi = require('ffi-napi');\n"
+            "const ALLOWED = { math: '/usr/lib/libm.so.6' };\n"
+            "app.get('/load', (req, res) => {\n"
+            "  ffi.Library(ALLOWED[req.query.name], {});\n});\n",
+            "// ffi.Library(req.query.path, {});\n",
+            "const note = \"koffi.load(req.query.lib)\";\n",
+        ):
+            self.assertEqual(self._scan_js(code), [],
+                             "expected no LIB001 for:\n" + code)
+
+    def test_js_fixture_lines(self):
+        """Every LIB001-marked line in js_vuln.js fires LIB001, and
+        no unmarked line does."""
+        _code, findings = scan(os.path.join(FIX, "js_vuln.js"))
+        with open(os.path.join(FIX, "js_vuln.js"),
+                  encoding="utf-8") as fh:
+            marked = {n for n, line in enumerate(fh, 1)
+                      if "// LIB001" in line
+                      and "LIB001-safe" not in line}
+        fired = {f["line"] for f in findings
+                 if f["rule_id"] == "LIB001"}
+        self.assertEqual(fired, marked,
+                         f"LIB001 fixture lines mismatch: "
+                         f"fired={sorted(fired)} marked={sorted(marked)}")
+
+
 class TestIssue722Plg001(unittest.TestCase):
     """plugin.Open() runs a shared object's init() functions immediately,
     so a plugin path that comes from the request is native code
@@ -19630,6 +20269,151 @@ class TestKubernetesSeccomp(unittest.TestCase):
                 hits = [f for f in findings if f["rule_id"] == "KUB007"]
                 self.assertEqual(len(hits), expected)
 
+
+
+
+class TestIssue705Ssti001CSharp(unittest.TestCase):
+    """SSTI001 must catch C# RazorLight / Scriban / RazorEngine renders
+    of a user-controlled template string, and stay silent on fixed
+    templates (issue #705)."""
+
+    def _ssti_lines(self, code):
+        with tempfile.NamedTemporaryFile(suffix=".cs", mode="w",
+                                         delete=False) as tmp:
+            tmp.write(code)
+            path = tmp.name
+        try:
+            _code, findings = scan(path)
+        finally:
+            os.unlink(path)
+        return [f["line"] for f in findings if f["rule_id"] == "SSTI001"]
+
+    def test_csharp_dynamic_template_positive_cases(self):
+        cases = [
+            ('await engine.CompileRenderStringAsync("key", Request.Query["tpl"], null);\n', [1]),
+            ('await engine.CompileRenderStringAsync("key", "Hi " + Request.Query["tpl"], null);\n', [1]),
+            ('await engine.CompileRenderStringAsync("key", $"Hi {Request.Query["tpl"]}", null);\n', [1]),
+            ('await engine.CompileRenderAsync(Request.Query["tpl"], null);\n', [1]),
+            ('var html = Template.Parse(Request.Query["tpl"]).Render(model);\n', [1]),
+            ('var html = Template.Parse("Hello " + Request.Query["tpl"]).Render(model);\n', [1]),
+            ('var html = Engine.Razor.RunCompile(Request.Query["tpl"], "key", null, null);\n', [1]),
+            ('var html = Engine.Razor.Parse(Request.Query["tpl"], model);\n', [1]),
+            ('var t = Request.Query["tpl"];\n'
+             'await engine.CompileRenderStringAsync("key", t, null);\n', [2]),
+            ('var t = Request.Query["tpl"];\n'
+             'var html = Template.Parse(t).Render(model);\n', [2]),
+        ]
+        for src, expected in cases:
+            with self.subTest(src=src.strip().splitlines()[-1]):
+                self.assertEqual(self._ssti_lines(src), expected)
+
+    def test_csharp_fixed_template_negative_cases(self):
+        cases = [
+            'await engine.CompileRenderStringAsync("key", "<h1>Hello</h1>", null);\n',
+            'await engine.CompileRenderAsync("welcome", null);\n',
+            'var html = Template.Parse("<h1>Hello</h1>").Render(model);\n',
+            'var html = Engine.Razor.RunCompile("<h1>Hello</h1>", "key", null, null);\n',
+            'var html = Engine.Razor.Parse("<h1>Hello</h1>", model);\n',
+            # Fixed template, user data only as the model.
+            'var html = Template.Parse("<h1>{{ name }}</h1>").Render(new { name = Request.Query["name"] });\n',
+            # A sink named only in a comment stays silent.
+            '// await engine.CompileRenderStringAsync("key", Request.Query["tpl"], null);\n',
+        ]
+        for src in cases:
+            with self.subTest(src=src.strip()):
+                self.assertEqual(self._ssti_lines(src), [])
+
+
+class TestIssue930Dbg001Rust(unittest.TestCase):
+    """Issue #930: DBG001 ported to Rust — std's dbg! macro left in
+    shipped code prints expressions, file and line to stderr."""
+
+    def _dbg001_lines(self, src, name="main.rs", subdir=None):
+        with tempfile.TemporaryDirectory() as d:
+            folder = os.path.join(d, subdir) if subdir else d
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, name)
+            with open(path, "w") as fh:
+                fh.write(src)
+            _, findings = scan(path)
+        return sorted(f["line"] for f in findings
+                      if f["rule_id"] == "DBG001")
+
+    def test_dbg_invocations_flagged(self):
+        src = (
+            "fn handler(x: u32) {\n"
+            "    dbg!(x);\n"
+            "    let y = dbg!(x + 1);\n"
+            "    std::dbg!(x);\n"
+            "    core::dbg!(x);\n"
+            "    dbg! { x };\n"
+            "    dbg![x];\n"
+            "    let _ = y;\n"
+            "}\n"
+        )
+        self.assertEqual(self._dbg001_lines(src), [2, 3, 4, 5, 6, 7])
+
+    def test_one_finding_per_line(self):
+        src = "fn f(x: u32) { dbg!(x); dbg!(x); }\n"
+        self.assertEqual(self._dbg001_lines(src), [1])
+
+    def test_test_modules_comments_and_strings_stay_clean(self):
+        src = (
+            "#[cfg(test)]\n"
+            "mod tests {\n"
+            "    #[test]\n"
+            "    fn logs() { dbg!(1); }\n"
+            "}\n"
+            "#[test]\n"
+            "fn standalone() { dbg!(2); }\n"
+            "#[cfg(test)]\n"
+            "fn test_helper() { dbg!(3); }\n"
+            "// dbg!(x);\n"
+            'let example = "dbg!(x)";\n'
+        )
+        self.assertEqual(self._dbg001_lines(src), [])
+
+    def test_other_identifiers_and_paths_stay_clean(self):
+        src = (
+            "my_dbg!(x);\n"
+            "x.dbg!(y);\n"
+            "foo::dbg!(z);\n"
+        )
+        self.assertEqual(self._dbg001_lines(src), [])
+
+    def test_debug_in_test_files_stays_clean(self):
+        src = "fn helper(x: u32) { dbg!(x); }\n"
+        self.assertEqual(
+            self._dbg001_lines(src, name="helpers_test.rs"), [])
+        self.assertEqual(
+            self._dbg001_lines(src, name="helpers_tests.rs"), [])
+        self.assertEqual(
+            self._dbg001_lines(src, name="integration.rs",
+                               subdir="tests"), [])
+        self.assertEqual(self._dbg001_lines(src), [1])
+
+    def test_rust_fixture_lines(self):
+        """Every DBG001-marked line in rs_vuln.rs fires DBG001, and
+        no other line in the fixture does."""
+        _code, findings = scan(os.path.join(FIX, "rs_vuln.rs"))
+        hit_lines = {f["line"] for f in findings
+                     if f["rule_id"] == "DBG001"}
+        with open(os.path.join(FIX, "rs_vuln.rs"),
+                  encoding="utf-8") as fh:
+            lines = fh.readlines()
+        expected_lines = {
+            i for i, line in enumerate(lines, 1)
+            if "// DBG001" in line
+        }
+        self.assertEqual(
+            hit_lines, expected_lines,
+            "rs_vuln.rs: DBG001 fixture lines mismatch: "
+            f"missing {sorted(expected_lines - hit_lines)}, "
+            f"extra {sorted(hit_lines - expected_lines)}")
+        self.assertEqual(
+            {f["severity"] for f in findings
+             if f["rule_id"] == "DBG001"}, {"medium"})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
-
