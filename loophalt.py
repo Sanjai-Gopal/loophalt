@@ -425,8 +425,12 @@ CACHE_VERSION = 181
 # silent quantum-vulnerable crypto, so caches need rescanning.
 # Versions 182-185 are reserved for in-flight contributor PRs.
 CACHE_VERSION = 186
-# v187: DOS001 now scans Ruby requests for unbounded body reads.
-CACHE_VERSION = 187
+# v189: PATH003 now checks PHP files (issue #966), so previously
+# silent sys_get_temp_dir() (or /tmp/) paths built from uniqid()/
+# rand()/mt_rand()/time()/getmypid() — or fixed names — and written
+# with file_put_contents/fopen/fwrite are now reported and caches
+# need rescanning.
+CACHE_VERSION = 190
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -7154,12 +7158,284 @@ def _path003_js(ctx):
     return out
 
 
+# PATH003 — PHP (issue #966): a sys_get_temp_dir() (or /tmp/) path
+# built from uniqid()/rand()/mt_rand()/time()/getmypid() — or a fixed
+# name, which is fully predictable too — is guessable, so a local
+# attacker can pre-create a symlink at that path and redirect the
+# write. tempnam()/tmpfile() create the file atomically with O_EXCL
+# and stay silent, as do fopen() with the 'x'/'r' mode, crypto-random
+# names, and commented-out code.
+_PATH003_PHP_PREDICTABLE = re.compile(
+    r"(?<![\w$.])(?:uniqid|rand|mt_rand|time|getmypid)\s*\(")
+_PATH003_PHP_TMPDIR = re.compile(
+    r"sys_get_temp_dir\s*\(|/tmp(?=/|['\"])")
+_PATH003_PHP_SINK_PATS = (
+    re.compile(r"(?<![\w$.])\\?file_put_contents\b"),
+    re.compile(r"(?<![\w$.])\\?fopen\b"),
+    re.compile(r"(?<![\w$.])\\?(?:fwrite|fputs)\b"),
+)
+_PATH003_PHP_CALL = re.compile(r"(?<![\w$.\\])[A-Za-z_]\w*\s*\(")
+_PATH003_PHP_SAFE_MAKER = re.compile(
+    r"(?<![\w$.])(?:tempnam|tmpfile)\s*\(")
+
+
+def _path003_php_var_used(code, var):
+    """True if $var is used live in code: outside strings, or inside a
+    double-quoted string, where $var interpolates. A use inside a
+    single-quoted string is literal text, not a use.
+    """
+    spans = _php_string_spans(code)
+    for m in re.finditer(r"(?<![\w$])" + re.escape(var) + r"(?!\w)",
+                         code):
+        live = True
+        for s, e in spans:
+            if s <= m.start() < e:
+                live = code[s] == '"'
+                break
+        if live:
+            return True
+    return False
+
+
+def _path003_php_is_fixed(expr):
+    """True if expr is a constant tmp path: no live $variable and no
+    function call other than sys_get_temp_dir(). A fixed name is fully
+    predictable, so it counts the same as a uniqid()/rand() build.
+    """
+    spans = _php_string_spans(expr)
+    for m in re.finditer(r"(?<![\w$])\$[A-Za-z_]\w*", expr):
+        live = True
+        for s, e in spans:
+            if s <= m.start() < e:
+                live = expr[s] == '"'
+                break
+        if live:
+            return False
+    for m in _PATH003_PHP_CALL.finditer(expr):
+        if _php_in_string(spans, m.start()):
+            continue
+        if m.group(0).startswith("sys_get_temp_dir"):
+            continue
+        return False
+    return True
+
+
+def _path003_php_expr_flags(expr, tmp_vars, pred_vars):
+    """(is_tmp, is_predictable) for a PHP path expression fragment.
+
+    A fragment counts as a temp path when it names sys_get_temp_dir()
+    or /tmp/ directly or builds on a variable that does, and as
+    predictable when it calls uniqid()/rand()/mt_rand()/time()/
+    getmypid() outside a string, builds on a predictable variable, or
+    is a fixed name. tempnam()/tmpfile() create the file atomically,
+    so a fragment built on one is never predictable.
+    """
+    tmp = bool(_PATH003_PHP_TMPDIR.search(expr))
+    pred = any(not _in_string(expr, m.start(), "php")
+               for m in _PATH003_PHP_PREDICTABLE.finditer(expr))
+    if not tmp:
+        tmp = any(_path003_php_var_used(expr, v) for v in tmp_vars)
+    if not pred:
+        pred = any(_path003_php_var_used(expr, v) for v in pred_vars)
+    if tmp and not pred:
+        pred = _path003_php_is_fixed(expr)
+    if _PATH003_PHP_SAFE_MAKER.search(expr):
+        pred = False
+    return tmp, pred
+
+
+def _path003_php_fopen_args(rhs):
+    """(path_arg, mode_arg) for the first fopen() call in rhs, else None."""
+    m = re.search(r"(?<![\w$.])\\?fopen\s*\(", rhs)
+    if not m:
+        return None
+    inner, _ = _php_span(rhs, m.end() - 1)
+    parts = _split_top_level_args(inner)
+    if not parts:
+        return None
+    return parts[0].strip(), parts[1].strip() if len(parts) > 1 else ""
+
+
+def _path003_php_write_mode(mode):
+    """True if a fopen() mode argument opens for writing without O_EXCL.
+
+    'x'/'x+' fail when the file exists and 'r' only reads, so both stay
+    silent; a variable mode cannot be proven safe, so it counts as a
+    write.
+    """
+    m = re.match(r"""^['"]([A-Za-z])""", mode.strip())
+    return not (m and m.group(1).lower() in ("x", "r"))
+
+
+def _path003_php(ctx):
+    """Predictable temp path written with file_put_contents/fopen/
+    fwrite (PHP, issue #966).
+
+    A sys_get_temp_dir() (or /tmp/) path built from uniqid(), rand(),
+    mt_rand(), time() or getmypid() — or a fixed name — is guessable:
+    a local attacker can pre-create a symlink at that path and
+    redirect the write. The build may sit in a variable (tracked
+    forward in file order, so a reassignment to a safe value clears
+    it), arrive across `.=` statements, or sit inline in the sink's
+    first argument, including double-quoted interpolation.
+    tempnam()/tmpfile() create the file atomically with O_EXCL, a
+    fopen() with the 'x' mode fails when the file exists, and
+    commented-out code is stripped first — all stay silent. A
+    fwrite()/fputs() on a handle opened with fopen() on such a path
+    fires too.
+    """
+    code_lines = _php_mask_comments("\n".join(ctx.lines)).split("\n")
+    tmp_vars = set()
+    pred_vars = set()
+    handle_vars = set()
+    out = []
+    for i, code in enumerate(code_lines, 1):
+        # Assignments on this line first, so a build and its write on
+        # the same line still connect.
+        seen = set()
+        for m in ASSIGN_PATTERNS["php"][0].finditer(code):
+            if m.group(1) in seen or _in_string(code, m.start(), "php"):
+                continue
+            seen.add(m.group(1))
+            name, rhs = m.group(1), m.group(2)
+            # avoid `==`, `!=`, `<=`, `>=` false matches
+            if re.match(r"\$[A-Za-z_]\w*\s*[=!<>]=\s*",
+                        code[m.start():]):
+                continue
+            if m.start() > 0 and code[m.start() - 1] == "$":
+                # $$var = ... writes through a variable variable, not
+                # to $var itself (issue #360).
+                continue
+            fopen_args = _path003_php_fopen_args(rhs)
+            if fopen_args is not None:
+                # A handle, not a path: never a tmp/pred variable.
+                tmp_vars.discard(name)
+                pred_vars.discard(name)
+                path_arg, mode_arg = fopen_args
+                tmp, pred = _path003_php_expr_flags(
+                    path_arg, tmp_vars, pred_vars)
+                if (tmp and pred
+                        and _path003_php_write_mode(mode_arg)):
+                    handle_vars.add(name)
+                else:
+                    handle_vars.discard(name)
+                continue
+            if _PATH003_PHP_SAFE_MAKER.search(rhs):
+                # tempnam()/tmpfile() create the file atomically, so
+                # the name is safe whatever it is built from.
+                tmp_vars.discard(name)
+                pred_vars.discard(name)
+                handle_vars.discard(name)
+                continue
+            handle_vars.discard(name)
+            tmp, pred = _path003_php_expr_flags(rhs, tmp_vars, pred_vars)
+            if tmp:
+                tmp_vars.add(name)
+            else:
+                tmp_vars.discard(name)
+            if pred:
+                pred_vars.add(name)
+            else:
+                pred_vars.discard(name)
+        # `$p .= <predictable>` after `$p = '/tmp/...'`: the pieces of
+        # the name may arrive in separate statements, and `.=` never
+        # clears a flag the variable already has.
+        m = _AUGASSIGN_PATTERNS["php"].search(code)
+        if m and not _in_string(code, m.start(), "php"):
+            name, rhs = m.group(1), m.group(2)
+            tmp, pred = _path003_php_expr_flags(rhs, tmp_vars, pred_vars)
+            if name in tmp_vars or tmp:
+                tmp_vars.add(name)
+            if name in pred_vars or pred:
+                pred_vars.add(name)
+        for pat in _PATH003_PHP_SINK_PATS:
+            matches = list(re.finditer(pat.pattern + r"\s*\(", code))
+            # _iter_call_args yields one argument string per match in
+            # order, including matches inside strings — keep only the
+            # yields of matches that are real code (issue #151).
+            real = [j for j, m in enumerate(matches)
+                    if not _in_string(code, m.start(), "php")]
+            if not real:
+                continue
+            yields = list(_iter_call_args(code_lines, i, pat.pattern))
+            for j in real:
+                if j >= len(yields):
+                    continue
+                first = _first_arg(yields[j]).strip()
+                if not first:
+                    continue
+                sink = re.sub(r"\s*\($", "", matches[j].group(0))
+                name = sink.lstrip("\\")
+                if name in ("fwrite", "fputs"):
+                    if first not in handle_vars:
+                        continue
+                    taint = _taint_note(first, "predictable /tmp/ path",
+                                        sink + "()")
+                    out.append(ctx.hit(
+                        "PATH003", "high",
+                        "Predictable temporary file name "
+                        "(predictable /tmp/ path written in PHP)",
+                        i,
+                        "A sys_get_temp_dir() (or /tmp/) path built from "
+                        "uniqid(), rand(), mt_rand(), time() or "
+                        "getmypid() — or a fixed name — is guessable, so "
+                        "a local attacker can pre-create a symlink at "
+                        "that path and redirect the write through it.",
+                        "Create the file atomically with "
+                        "tempnam(sys_get_temp_dir(), 'up-') or tmpfile(), "
+                        "which open with O_EXCL, or open with "
+                        "fopen($path, 'x').",
+                        taint=taint))
+                    continue
+                if name == "fopen":
+                    parts = _split_top_level_args(yields[j])
+                    mode = parts[1].strip() if len(parts) > 1 else ""
+                    if not _path003_php_write_mode(mode):
+                        continue
+                tmp, pred = _path003_php_expr_flags(
+                    first, tmp_vars, pred_vars)
+                if not (tmp and pred):
+                    continue
+                marker = next(
+                    (m.group(0) for m in
+                     _PATH003_PHP_PREDICTABLE.finditer(first)
+                     if not _in_string(first, m.start(), "php")),
+                    None)
+                if marker is None:
+                    var = next(
+                        (v for v in sorted(tmp_vars & pred_vars)
+                         if _path003_php_var_used(first, v)), None)
+                    taint = _taint_note(var, "predictable /tmp/ path",
+                                        sink + "()")
+                else:
+                    taint = _taint_note(None, marker, sink + "()")
+                out.append(ctx.hit(
+                    "PATH003", "high",
+                    "Predictable temporary file name "
+                    "(predictable /tmp/ path written in PHP)",
+                    i,
+                    "A sys_get_temp_dir() (or /tmp/) path built from "
+                    "uniqid(), rand(), mt_rand(), time() or getmypid() "
+                    "— or a fixed name — is guessable, so a local "
+                    "attacker can pre-create a symlink at that path "
+                    "and redirect the write through it.",
+                    "Create the file atomically with "
+                    "tempnam(sys_get_temp_dir(), 'up-') or tmpfile(), "
+                    "which open with O_EXCL, or open with "
+                    "fopen($path, 'x').",
+                    taint=taint))
+    return out
+
+
 def rule_PATH003(ctx):
     """tempfile.mktemp() returns a predictable name (race/symlink attack).
 
     Python: tempfile.mktemp(). JavaScript (issue #923): a /tmp/ (or
     os.tmpdir()) path built from Math.random()/Date.now()/process.pid
-    and written with fs.
+    and written with fs. PHP (issue #966): a sys_get_temp_dir() (or
+    /tmp/) path built from uniqid()/rand()/mt_rand()/time()/getmypid()
+    — or a fixed name — and written with file_put_contents/fopen/
+    fwrite.
     """
     if ctx.lang == "py":
         imported = _py_imports_module(ctx.lines, "tempfile") or any(
@@ -7186,6 +7462,8 @@ def rule_PATH003(ctx):
         return out
     if ctx.lang == "js":
         return _path003_js(ctx)
+    if ctx.lang == "php":
+        return _path003_php(ctx)
     return []
 
 
@@ -21975,7 +22253,7 @@ RULES = [
     ("CMD008", ("rb",), rule_CMD008),
     ("PATH001", ("js", "py", "go", "php", "rb", "rs"), rule_PATH001),
     ("PATH002", ("js", "py", "go", "php", "rs", "cs"), rule_PATH002),
-    ("PATH003", ("py", "js"), rule_PATH003),
+    ("PATH003", ("py", "js", "php"), rule_PATH003),
     ("RAND001", ("js",), rule_RAND001),
     ("RAND002", ("py",), rule_RAND002),
     ("RAND003", ("go",), rule_RAND003),
@@ -25779,4 +26057,3 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
-
