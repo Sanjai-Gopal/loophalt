@@ -195,11 +195,11 @@ fn connect_pinned(expected_key: &[u8]) {
 // CRY004 clean (issue #698): IVs from OsRng / a variable / a short
 // literal stay silent.
 fn random_iv_cbc(key: &GenericArray<u8, U16>, iv: &GenericArray<u8, U16>) {
-    let _ok1 = cbc::Encryptor::<Aes128>::new(key.into(), iv); // CRY004-safe: variable IV
+    let _ok1 = cbc::Encryptor::<Aes256>::new(key.into(), iv); // CRY004-safe: variable IV
     let mut rng_iv = [0u8; 16];
     OsRng.fill_bytes(&mut rng_iv);
-    let _ok2 = cbc::Encryptor::<Aes128>::new(key.into(), rng_iv.into()); // CRY004-safe: RNG IV
-    let _ok3 = cbc::Decryptor::<Aes128>::new(key.into(), b"short".into()); // CRY004-safe: short literal
+    let _ok2 = cbc::Encryptor::<Aes256>::new(key.into(), rng_iv.into()); // CRY004-safe: RNG IV
+    let _ok3 = cbc::Decryptor::<Aes256>::new(key.into(), b"short".into()); // CRY004-safe: short literal
 }
 
 // LDAP001 clean (issue #707): static filter literals stay silent —
@@ -348,7 +348,7 @@ fn load_fixed_library(user: &str) {
     let _ = (_l1, _l2, _l3, _l4, _l5);
 // Strong ciphers stay silent (CRY003, issue #696).
 fn strong_ciphers(key: &[u8]) {
-    let _aes = aes::Aes128::new(key.into()); // CRY003-safe
+    let _aes = aes::Aes256::new(key.into()); // CRY003-safe
     let _chacha = chacha20::ChaCha20Poly1305::new(key.into()); // CRY003-safe
 }
 }

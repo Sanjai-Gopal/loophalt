@@ -346,3 +346,9 @@ app.get('/load-lib', (req, res) => {
   const built = ffi.Library('/opt/libs/' + req.query.name, {}); // LIB001
   res.send('ok');
 });
+
+// Post-quantum migration: quantum-vulnerable crypto
+const pqcRsa = generateKeyPairSync('rsa', { modulusLength: 2048 }); // CRY008
+const pqcEc = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }); // CRY009
+const pqcDh = createDiffieHellman(2048); // CRY010
+const pqcCipher = 'aes-128-gcm'; // CRY011

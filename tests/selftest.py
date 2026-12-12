@@ -325,7 +325,7 @@ EXPECTED = {
                    "REDOS001", "REDOS002", "LOG001", "LOG002", "ZIP001", "TLS002", "CRY001", "CRY005",
                    "LDAP001", "CSRF001", "HDR001", "DESER001", "DBG001",
                    "CRY002", "CRY003", "SEC003", "SEC004", "XPATH001", "CRY006", "EVAL005",
-                   "EXTRACT001", "LS001", "MSG001", "CLEAR001", "CRY007", "SEC007", "EVAL008", "TIMEOUT001", "DOS001", "TMO001", "LIB001"},
+                   "EXTRACT001", "LS001", "MSG001", "CLEAR001", "CRY007", "SEC007", "EVAL008", "TIMEOUT001", "DOS001", "TMO001", "LIB001", "CRY008", "CRY009", "CRY010", "CRY011"},
     "ts_vuln.ts": {"SQLI001", "SSRF001", "PATH001", "PATH002", "HDR001"},
     "ts_vuln.mts": {"SQLI001", "SSRF001", "PATH001", "PATH002", "HDR001"},
     "ts_vuln.cts": {"SQLI001", "SSRF001", "PATH001", "PATH002", "HDR001"},
@@ -337,7 +337,7 @@ EXPECTED = {
                    "CRY005", "LOG001", "LOG002", "LDAP001", "HDR001", "XSS006",
                    "CRY003", "CRY004", "XPATH001", "CRY006", "EXTRACT001", "SSH001", "ASSERT001",
                    "CLEAR001", "CRY007", "SEC007", "EXC001", "MASS001", "LIB001", "DISP001", "XSS005",
-                   "DOS001", "SES001"},
+                   "DOS001", "SES001", "CRY008", "CRY009", "CRY010", "CRY011"},
     "py_suppress_next.py": {"EVAL001", "SEC001"},
     "mktemp_vuln.py": {"PATH003"},
     # PATH001 also fires on the inline concatenation below: any dynamic
@@ -351,7 +351,7 @@ EXPECTED = {
                    "SSRF001", "PATH001", "PATH002",
                    "CRY001", "CRY002", "SEC003", "SEC004", "REDIR001", "EVAL001", "JWT001",
                    "DBG001", "PPROF001", "REDOS002", "CSRF001", "CRY006", "DOS001", "TMO001",
-                   "ZIP001", "NOSQL001", "CLEAR001", "EXC001", "CRY007", "MASS001", "PLG001", "DISP001"},
+                   "ZIP001", "NOSQL001", "CLEAR001", "EXC001", "CRY007", "MASS001", "PLG001", "DISP001", "CRY008", "CRY009", "CRY010", "CRY011"},
     "go_bare_listen.go": {"HDR001", "SEC002", "TMO001"},
     "php_vuln.php": {"CRY007", "SEC006", "SEC001", "SEC002", "SEC005", "SQLI004", "XSS004", "CMD004", "EVAL001", "EVAL003", "EVAL009",
                      "CRY001", "CRY002", "SSRF001", "TLS001", "PATH001",
@@ -359,7 +359,7 @@ EXPECTED = {
                      "REDOS001", "REDOS002", "TLS002", "CRY005", "LOG001", "LOG002", "LDAP001",
                      "RAND004", "JWT001", "JWT002", "NOSQL001", "ERR001", "CORS001", "DBG001",
                      "CRY003", "CRY004", "SEC003", "SEC004", "PATH002", "XPATH001", "CRY006",
-                     "DISP001", "ASSERT001", "HDR001", "CLEAR001", "AUTH001", "EXC001", "CSRF001", "SES001", "XSS005", "LIB001"},
+                     "DISP001", "ASSERT001", "HDR001", "CLEAR001", "AUTH001", "EXC001", "CSRF001", "SES001", "XSS005", "LIB001", "CRY008", "CRY009", "CRY010", "CRY011"},
     "blade_vuln.blade.php": {"XSS005"},
     "mail_php.php": {"CRLF002"},
     "hdr002_vuln.php": {"HDR002", "SEC002"},
@@ -375,15 +375,15 @@ EXPECTED = {
     "v2_vuln.go": {"SSTI001", "CORS002", "CMP001", "XSS005", "HDR002"},
     "ruby_vuln.rb": {"SEC006", "CMD005", "EVAL004", "EVAL007", "SQLI005", "DESER003", "RAND005", "CRY001", "CRY002", "MASS001",
                      "DISP001", "REDIR001", "CLEAR001", "TLS001", "JWT002", "PATH001", "ERR001", "LDAP001", "TLS002", "TLS003", "CRLF001",
-                     "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY004", "CRY006", "CRY007", "REDOS001", "ZIP001", "LOG001", "LOG002", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001", "UPL001", "BIND001", "SSTI001", "CORS002", "CSRF002", "DBG001", "AUTH001", "CMP001", "SEC007", "COOKIE001", "XSS005", "HDR002", "DOS001"},
+                     "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY004", "CRY006", "CRY007", "REDOS001", "ZIP001", "LOG001", "LOG002", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001", "UPL001", "BIND001", "SSTI001", "CORS002", "CSRF002", "DBG001", "AUTH001", "CMP001", "SEC007", "COOKIE001", "XSS005", "HDR002", "CRY008", "CRY009", "CRY010", "CRY011", "DOS001"},
     "ruby_vuln.erb": {"CMD005", "SQLI005", "EVAL004", "DESER003", "RAND005", "XSS007", "SSTI001", "MASS001", "XSS005"},    "cs_vuln.cs": {"CRY004", "CRY005", "SEC006", "CMD006", "SQLI006", "XSS008", "DESER004", "TLS005", "LOG001",
                    "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY001", "CRY002", "CRY003",
-                   "CRY006", "CRY007", "AUTH001", "NOSQL001", "HDR001", "EXC001", "LDAP001", "UPL001", "PATH002", "REDIR001", "JWT001", "SSRF001", "BIND001", "JWT002", "TIMEOUT001", "XPATH001", "XXE001", "TLS002", "CLEAR001", "LOG002", "CMP001", "DBG001", "CRLF001", "ZIP001", "PERM001", "DESER001", "ASSERT001", "DISP001", "XSS005", "DOS001", "SSH001", "CORS002", "SSTI001", "SEC007", "ERR001"},
+                   "CRY006", "CRY007", "AUTH001", "NOSQL001", "HDR001", "EXC001", "LDAP001", "UPL001", "PATH002", "REDIR001", "JWT001", "SSRF001", "BIND001", "JWT002", "TIMEOUT001", "XPATH001", "XXE001", "TLS002", "CLEAR001", "LOG002", "CMP001", "DBG001", "CRLF001", "ZIP001", "PERM001", "DESER001", "ASSERT001", "DISP001", "XSS005", "DOS001", "SSH001", "CORS002", "SSTI001", "SEC007", "ERR001", "CRY008", "CRY009", "CRY010", "CRY011"},
     "cs_razor_vuln.cshtml": {"XSS005"},
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
                    "PATH001", "PATH002", "REDOS001", "PERM001", "BIND001", "HDR001", "CORS001", "CORS002", "JWT002", "COOKIE001", "JWT001", "NOSQL001", "SSRF001", "TIMEOUT001", "CRY007", "CRY004",
-                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001", "LIB002", "DBG001", "CRY003", "LOG001"},
+                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "CRY005", "TLS002", "CLEAR001", "XPATH001", "MASS001", "LIB002", "DBG001", "CRY003", "LOG001", "CRY008", "CRY009", "CRY010", "CRY011"},
     "Dockerfile_vuln": {"DOCK001", "DOCK002", "DOCK003", "DOCK004", "DOCK005",
                         "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006"},
     "vue_vuln.vue": {"EVAL001"},
@@ -454,7 +454,7 @@ PINNED_MATRIX = {
     ("CRY006", "cs"),
     ("CRY006", "go"), ("CRY006", "js"), ("CRY006", "php"), ("CRY006", "py"),
     ("CRY006", "rb"), ("CRY006", "rs"), ("CRY007", "cs"), ("CRY007", "go"), ("CRY007", "js"),
-    ("CRY007", "php"), ("CRY007", "py"), ("CRY007", "rb"), ("CRY007", "rs"), ("CSRF001", "go"), ("CSRF001", "js"),
+    ("CRY007", "php"), ("CRY007", "py"), ("CRY007", "rb"), ("CRY007", "rs"), ("CRY008", "js"), ("CRY008", "py"), ("CRY008", "go"), ("CRY008", "php"), ("CRY008", "cs"), ("CRY008", "rb"), ("CRY008", "rs"), ("CRY009", "js"), ("CRY009", "py"), ("CRY009", "go"), ("CRY009", "php"), ("CRY009", "cs"), ("CRY009", "rb"), ("CRY009", "rs"), ("CRY010", "js"), ("CRY010", "py"), ("CRY010", "go"), ("CRY010", "php"), ("CRY010", "cs"), ("CRY010", "rb"), ("CRY010", "rs"), ("CRY011", "js"), ("CRY011", "py"), ("CRY011", "go"), ("CRY011", "php"), ("CRY011", "cs"), ("CRY011", "rb"), ("CRY011", "rs"), ("CSRF001", "go"), ("CSRF001", "js"),
     ("CSRF001", "php"), ("CSRF001", "py"), ("CSRF001", "rs"), ("CSRF002", "rb"), ("DBG001", "go"), ("DBG001", "js"),    ("DBG001", "php"), ("DBG001", "py"), ("DBG001", "rb"), ("DBG001", "cs"), ("DBG001", "rs"), ("DESER001", "js"), ("DESER001", "php"), ("DESER001", "py"), ("DESER001", "cs"),
     ("DESER002", "js"), ("DESER002", "py"), ("DESER003", "rb"), ("DESER004", "cs"),
     ("DISP001", "cs"), ("DISP001", "go"), ("DISP001", "php"), ("DISP001", "py"), ("DISP001", "rb"), ("DOCK001", "docker"), ("DOCK002", "docker"),
@@ -1615,8 +1615,8 @@ class TestFixtures(unittest.TestCase):
         self.assertTrue(results, "SARIF has no results")
         self.assertTrue(all("ruleId" in r for r in results))
         # every rule carries full metadata, not just the ones that fired
-        self.assertEqual(len(rules), 127, "SARIF should list all 127 rules")
-        self.assertEqual(len({r["id"] for r in rules}), 127,
+        self.assertEqual(len(rules), 131, "SARIF should list all 131 rules")
+        self.assertEqual(len({r["id"] for r in rules}), 131,
                          "SARIF rule IDs must be unique")
         for rule in rules:
             with self.subTest(rule=rule["id"]):
@@ -1670,11 +1670,11 @@ class TestFixtures(unittest.TestCase):
         # (medium) findings from the issue #927 Django login lines,
         # plus the CMD002 finding the issue #389 `global` fixture
         # line adds.
-        self.assertEqual(len(lines), 120)
+        self.assertEqual(len(lines), 124)
         errors = [l for l in lines if l.startswith("::error ")]
         warnings = [l for l in lines if l.startswith("::warning ")]
         self.assertEqual(len(errors), 82)
-        self.assertEqual(len(warnings), 38)
+        self.assertEqual(len(warnings), 42)
         for line in lines:
             self.assertRegex(
                 line,
@@ -1925,7 +1925,7 @@ class TestFixtures(unittest.TestCase):
         validate_sarif(doc, self)
 
     def test_sarif_zero_findings_full_rules(self):
-        """A clean scan (0 results) still lists all 127 rules with full        descriptions and help links (issue #7), and the empty document
+        """A clean scan (0 results) still lists all 131 rules with full        descriptions and help links (issue #7), and the empty document
         validates — zero results is a valid SARIF document, not a
         defect (Sourcery follow-up to PRs #65/#67)."""
         code, sarif = scan_sarif(os.path.join(FIX, "py_clean.py"))
@@ -1933,7 +1933,7 @@ class TestFixtures(unittest.TestCase):
         rules = sarif["runs"][0]["tool"]["driver"]["rules"]
         self.assertEqual(sarif["runs"][0]["results"], [])
         validate_sarif(sarif, self)
-        self.assertEqual(len(rules), 127)
+        self.assertEqual(len(rules), 131)
         self.assertTrue(all(
             r.get("fullDescription", {}).get("text", "").strip()
             and r.get("help", {}).get("text", "").strip()
@@ -2342,7 +2342,7 @@ class TestFixtures(unittest.TestCase):
             [sys.executable, SCANNER, "scan", "--rules", "."],
             capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("127 rules total", proc.stdout)
+        self.assertIn("131 rules total", proc.stdout)
         total = re.search(r"\b(\d+) rules total\b", proc.stdout)
         self.assertIsNotNone(total, "--rules output has no rule count")
         with open(os.path.join(ROOT, "action.yml"), encoding="utf-8") as fh:
@@ -2683,8 +2683,8 @@ class TestFixtures(unittest.TestCase):
             capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(proc.returncode, 0)
         ids = sorted(set(re.findall(r"\b[A-Z]+\d{3}\b", proc.stdout)))
-        self.assertEqual(len(ids), 127,
-                         "--rules should list 127 rule IDs")
+        self.assertEqual(len(ids), 131,
+                         "--rules should list 131 rule IDs")
         for rid in ids:
             with self.subTest(rule=rid):
                 proc = subprocess.run(
@@ -3527,7 +3527,7 @@ class TestFixtures(unittest.TestCase):
                                  "DOS001 must be medium")
 
     def test_issue919_dos001_rb(self):
-        """Issue #919: DOS001 Ruby port — request.body.read (no length)
+        """Issue #919: DOS001 Ruby port â€” request.body.read (no length)
         and request.raw_post without a content_length guard fire, while
         request.body.read(n), content_length-guarded reads, and comments
         stay silent."""
@@ -13665,8 +13665,651 @@ class TestCache(unittest.TestCase):
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 182,
-                         "Cache version includes the DOS001 Ruby port.")
+        self.assertEqual(loophalt.CACHE_VERSION, 187,
+                         "CACHE_VERSION must be 186 after the post-quantum CRY008-CRY011 rules landed on top of the ERR001 C# port (issue #709) landed on top of the LIB001 JS port (issue #970) landed on top of the SEC007 C# port (issue #779) landed on top of the LOG001 Rust port (issue #838) landed on top of the CRY003 Rust port (issue #696) landed on top of the DBG001 Rust port (issue #930) landed on top of the LIB001 PHP port (issue #924) landed on top of the TMO001 JS port (issue #857) landed on top of the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+                         "(issue #853) landed on top of the XSS005 Ruby port "
+                         "(issue #847) landed on top of the SES001 addition "
+                         "(issue #720) landed on top of the PERM001 C# port "                         "(issue #839) landed on top of the XPATH001 Rust port "
+                         "(issue #837) landed on top of the CMP001 C# port "
+                         "(issue #693) landed on top of the TLS002 Rust port "
+                         "(issue #841) landed on top of the XSS005 Python port "
+                         "(issue #849) landed on top of the SEC007 Ruby port "
+                         "(issue #719) landed on top of concatenation fixes "
+                         "(issues #724/#725) on top of the CORS002 Rust port "
+                         "(issue #782) landed on top of the CSRF001 Rust port "
+                         "(issue #773) landed on top of the DISP001 Go port "
+                         "(issue #716) landed on top of the ZIP001 C# port "
+                         "(issue #474) landed on top of the CMD003 "
+                         "literal-assigned command variables fix (issue #391) "
+                         "landed on top of the AUTH001 Rust port (issue #775) "
+                         "landed on top of the DISP001 Python port (issue #359) "
+                         "landed on top of the TIMEOUT001 JavaScript port "
+                         "(issue #302) landed on top of the DBG001 C# "
+                         "port (issue #783) landed on top of the "                         "SEC001/SEC002 suffixed-name fix (issue #769) "
+                         "landed on top of the LOG002 C# "
+                         "port (issue #703) landed on top of the SSH001 Rust "
+                         "port (issue #784) landed on top of the CLEAR001 "
+                         "C# port (issue #785) landed on top of cache-entry "
+                         "validation (issue #727) landed on top of the CRY004 "
+                         "Rust port (issue #698) landed on top of the MASS001 "
+                         "Go port (issue #714) landed on top of the SSTI001 "
+                         "Rust port (issue #706) landed on top of the CRY004 "
+                         "C# port (issue #697) landed on top of the TLS002 "
+                         "C# port (issue #701) landed on top of the LOG001 "
+                         "C# port "
+                         "(issue #590) landed on top of the CRY007 Rust "
+                         "port (issue #699) landed on top of the BIND001 C# "
+                         "port (issue #695) landed on top of the TIMEOUT001 Rust "
+                         "port (issue #692) landed on top of the SSRF001 C# and "
+                         "Rust port (issue #476) landed on top of the JWT001 C# port "
+                         "(issue #470) landed on top of HDR002 "
+                         "(issue #478) landed on top of LOG002 (issue #572) landed on top of the AUTH001 Ruby "                         "port (issue #355) landed on top of the DBG001 Ruby "
+                         "through derived expressions (issue #222) on top "
+                         "of the CRY004 Ruby port (issue #289) on top of "
+                         "CSRF002 (issue #309), the CORS001 Rust port "
+                         "(issue #570), the SQLI006 EF Core sinks "
+                         "(issue #481), the MASS001 Python port (issue #364), "
+                         "the SEC001-SEC006 IaC coverage (issue #485), the "
+                         "HDR001 Rust port (issue #598), the CORS002 Ruby "
+                         "port (issue #283), the LDAP001 C# port (issue #569), "
+                         "the CRY005 C# port (issue #566), the CRY007 Go port "
+                         "(issue #567), the CSRF001 PHP port (issue #165), "
+                         "the CRY007 PHP port (issue #589), the EXC001 C# "
+                         "port (issue #592), CRLF002 (issue #486), the "
+                         "HDR001 C# port (issue #467) and the EXC001 Go "
+                         "port (#361)")
+        # The original guard pinned VERSION to the release current when
+        # PR #112 landed; releases since then (1.3.0) legitimately move
+        # VERSION, so assert its shape instead of a frozen value.
+        self.assertRegex(loophalt.VERSION, r"^\d+\.\d+\.\d+$",
+                         "VERSION must be a release version string")
+        with tempfile.TemporaryDirectory() as d:
+            self._tree(d)
+            cache = os.path.join(d, "cache.json")
+            scan_json(d, "--cache", cache)
+            with open(cache) as fh:
+                stored = json.load(fh)
+            stored["cache_version"] = 4
+            with open(cache, "w") as fh:
+                json.dump(stored, fh)
+            _, data = scan_json(d, "--cache", cache)
+            self.assertEqual(
+                data["summary"]["cached"], 0,
+                "cache_version 4 entries must be rescanned, not served")
+
+    def test_cache_with_baseline(self):
+        """Baseline filtering applies after cache retrieval, so a warm
+        cached run hides baselined findings exactly like a fresh run."""
+        with tempfile.TemporaryDirectory() as d:
+            self._tree(d)
+            cache = os.path.join(d, "cache.json")
+            base = os.path.join(d, "base.json")
+            proc = subprocess.run(
+                [sys.executable, SCANNER, "scan", d,
+                 "--write-baseline", base, "--cache", cache, "--no-color"],
+                capture_output=True, text=True, cwd=ROOT)
+            self.assertEqual(proc.returncode, 0)
+            _, data = scan_json(d, "--cache", cache, "--baseline", base)
+            self.assertEqual(data["findings"], [],
+                             "baseline must hide cached findings too")
+            self.assertEqual(data["summary"]["cached"], 2)
+
+    def test_single_root_cache_keeps_old_format(self):
+        """A cache written before the multi-path change (entries with
+        no per-entry config tag) must still serve a single-root scan:
+        single-path invocations behave byte-identically to today, and
+        a warm cache must not be lost on upgrade."""
+        with tempfile.TemporaryDirectory() as d:
+            self._tree(d)
+            cache = os.path.join(d, "cache.json")
+            code1, data1 = scan_json(d, "--cache", cache)
+            self.assertEqual(data1["summary"]["cached"], 0)
+            # Rewrite the cache the way the previous version wrote
+            # it: same config fingerprint (the config object), but
+            # entries carry no per-entry config tag.
+            sys.path.insert(0, ROOT)
+            import loophalt
+            with open(cache) as fh:
+                stored = json.load(fh)
+            self.assertEqual(stored["config"],
+                             loophalt._config_fingerprint({}),
+                             "a single-root cache must fingerprint the "
+                             "config object, as before")
+            for entry in stored["entries"].values():
+                entry.pop("cfg", None)
+            with open(cache, "w") as fh:
+                json.dump(stored, fh)
+            code2, data2 = scan_json(d, "--cache", cache)
+            self.assertEqual(data2["summary"]["cached"], 2,
+                             "an old-format cache must still serve a "
+                             "single-root scan")
+            self.assertEqual(data1["findings"], data2["findings"])
+            self.assertEqual(code1, code2)
+
+
+class TestParallelScan(unittest.TestCase):
+    """--jobs must not change results (issue #28): the same tree
+    scanned with --jobs 1 and --jobs 4 produces byte-identical JSON
+    reports and the same exit code, with or without --cache, and
+    over overlapping roots."""
+
+    def _scan_raw(self, *args):
+        """Run the scanner with the given args after `scan`, return
+        (exit_code, raw JSON report bytes)."""
+        with tempfile.NamedTemporaryFile(suffix=".json",
+                                         delete=False) as tmp:
+            out = tmp.name
+        try:
+            proc = subprocess.run(
+                [sys.executable, SCANNER, "scan"] + list(args) +
+                ["--json", out, "--no-color"],
+                capture_output=True, text=True, cwd=ROOT)
+            with open(out, "rb") as fh:
+                return proc.returncode, fh.read()
+        finally:
+            os.unlink(out)
+
+    def test_jobs_identical_json_bytes(self):
+        code1, raw1 = self._scan_raw(FIX, "--jobs", "1")
+        code4, raw4 = self._scan_raw(FIX, "--jobs", "4")
+        self.assertEqual(code1, code4,
+                         "--jobs changed the exit code")
+        self.assertEqual(raw1, raw4,
+                         "--jobs 4 JSON must be byte-identical "
+                         "to --jobs 1")
+
+    def test_jobs_zero_matches_one(self):
+        code1, raw1 = self._scan_raw(FIX, "--jobs", "1")
+        code0, raw0 = self._scan_raw(FIX, "--jobs", "0")
+        self.assertEqual(code1, code0,
+                         "--jobs 0 changed the exit code")
+        self.assertEqual(raw1, raw0,
+                         "--jobs 0 JSON must be byte-identical "
+                         "to --jobs 1")
+
+    def test_jobs_identical_multi_root(self):
+        # The same tree passed twice: the second root reuses the
+        # first root's results, and the dedupe that follows must see
+        # the files in the same order at any job count.
+        code1, raw1 = self._scan_raw(FIX, FIX, "--jobs", "1")
+        code4, raw4 = self._scan_raw(FIX, FIX, "--jobs", "4")
+        self.assertEqual(code1, code4,
+                         "--jobs changed the exit code on a "
+                         "multi-root scan")
+        self.assertEqual(raw1, raw4,
+                         "--jobs 4 JSON must be byte-identical "
+                         "to --jobs 1 on a multi-root scan")
+
+    def test_jobs_with_cache_matches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache1 = os.path.join(tmp, "c1.json")
+            cache4 = os.path.join(tmp, "c4.json")
+            code1, raw1 = self._scan_raw(
+                FIX, "--jobs", "1", "--cache", cache1)
+            code1w, raw1w = self._scan_raw(
+                FIX, "--jobs", "1", "--cache", cache1)
+            code4, raw4 = self._scan_raw(
+                FIX, "--jobs", "4", "--cache", cache4)
+            code4w, raw4w = self._scan_raw(
+                FIX, "--jobs", "4", "--cache", cache4)
+            self.assertEqual(code1, code4)
+            self.assertEqual(raw1, raw4,
+                             "--jobs 4 cold-cache JSON must be "
+                             "byte-identical to --jobs 1")
+            self.assertEqual(code1w, code4w)
+            self.assertEqual(raw1w, raw4w,
+                             "--jobs 4 warm-cache JSON must be "
+                             "byte-identical to --jobs 1")
+            # A warm cache must not change the findings themselves —
+            # only the summary's cached count moves (0 -> N).
+            data1 = json.loads(raw1)
+            data1w = json.loads(raw1w)
+            self.assertEqual(data1["findings"], data1w["findings"],
+                             "a warm cache must not change the findings")
+            self.assertGreater(data1w["summary"]["cached"], 0,
+                               "the warm run served nothing from cache")
+
+    def test_jobs_negative_rejected(self):
+        proc = subprocess.run(
+            [sys.executable, SCANNER, "scan", FIX, "--jobs", "-1",
+             "--no-color"],
+            capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(proc.returncode, 2,
+                         "--jobs -1 must exit 2")
+        self.assertIn("--jobs must be >= 0", proc.stderr)
+
+
+def scan_many(paths, *extra):
+    """Run the scanner over several paths, return (exit_code, report)."""
+    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
+        out = tmp.name
+    try:
+        proc = subprocess.run(
+            [sys.executable, SCANNER, "scan"] + list(paths) +
+            ["--json", out, "--no-color"] + list(extra),
+            capture_output=True, text=True, cwd=ROOT)
+        with open(out) as fh:
+            return proc.returncode, json.load(fh)
+    finally:
+        os.unlink(out)
+
+
+class TestMultipleScanPaths(unittest.TestCase):
+    """One invocation may scan several paths (issue #47): findings are
+    the union of the separate runs, overlapping paths never duplicate,
+    each root keeps its own config / ignore file, and ignored tallies
+    sum across roots."""
+
+    VULN_A = 'API_KEY = "sk-live-abcdef1234567890"\n'
+    VULN_B = 'DB_PASSWORD = "hunter2hunter2"\n'
+
+    def _tree(self, base):
+        a = os.path.join(base, "a")
+        b = os.path.join(base, "b")
+        os.mkdir(a)
+        os.mkdir(b)
+        with open(os.path.join(a, "vuln.py"), "w") as fh:
+            fh.write(self.VULN_A)
+        with open(os.path.join(a, "clean.py"), "w") as fh:
+            fh.write("x = 1\n")
+        with open(os.path.join(b, "vuln.py"), "w") as fh:
+            fh.write(self.VULN_B)
+        return a, b
+
+    def test_two_directories_union_matches_separate_runs(self):
+        with tempfile.TemporaryDirectory() as base:
+            a, b = self._tree(base)
+            code_a, data_a = scan_json(a)
+            code_b, data_b = scan_json(b)
+            code_both, data_both = scan_many([a, b])
+            self.assertEqual(
+                sorted(map(lambda f: json.dumps(f, sort_keys=True),
+                           data_a["findings"] + data_b["findings"])),
+                sorted(map(lambda f: json.dumps(f, sort_keys=True),
+                           data_both["findings"])),
+                "two roots together must yield exactly the union of "
+                "the separate runs")
+            self.assertEqual(code_both, max(code_a, code_b),
+                             "exit code must match the worst separate run")
+
+    def test_overlapping_paths_report_no_duplicates(self):
+        with tempfile.TemporaryDirectory() as base:
+            a, b = self._tree(base)
+            sub = os.path.join(a, "sub")
+            os.mkdir(sub)
+            with open(os.path.join(sub, "deep.py"), "w") as fh:
+                fh.write(self.VULN_A)
+            _, data_a = scan_json(a)
+            _, data_base = scan_json(base)
+            for roots, expected in (
+                    ([a, a], data_a),
+                    ([a, sub], data_a),
+                    ([a, os.path.join(a, "sub", "deep.py")], data_a),
+                    ([a, base], data_base)):
+                code, data = scan_many(roots)
+                self.assertEqual(
+                    data["findings"], expected["findings"],
+                    f"overlapping roots {roots} duplicated or lost "
+                    "findings")
+                self.assertEqual(code, 1)
+
+    def test_mixed_file_and_directory(self):
+        with tempfile.TemporaryDirectory() as base:
+            a, b = self._tree(base)
+            lone = os.path.join(b, "vuln.py")
+            _, data_a = scan_json(a)
+            _, data_lone = scan_json(lone)
+            code, data = scan_many([lone, a])
+            self.assertEqual(
+                sorted(map(lambda f: json.dumps(f, sort_keys=True),
+                           data["findings"])),
+                sorted(map(lambda f: json.dumps(f, sort_keys=True),
+                           data_a["findings"] + data_lone["findings"])),
+                "a lone file plus a directory must yield the union "
+                "of the two separate runs")
+            self.assertEqual(code, 1)
+
+    def test_per_root_config_and_ignore(self):
+        """Each root uses its own .loophalt.json / .loophaltignore;
+        ignored tallies sum across roots."""
+        vuln = 'API_KEY = "sk-live-abcdef1234567890"\n'
+        with tempfile.TemporaryDirectory() as base:
+            a, b = self._tree(base)
+            # root a: disable SEC001 and ignore one vuln copy.
+            with open(os.path.join(a, "skip.py"), "w") as fh:
+                fh.write(vuln)
+            with open(os.path.join(a, ".loophalt.json"), "w") as fh:
+                json.dump({"disable": ["SEC001"]}, fh)
+            with open(os.path.join(a, ".loophaltignore"), "w") as fh:
+                fh.write("skip.py\n")
+            # root b: ignore vuln.py only; nothing disabled.
+            with open(os.path.join(b, "other.py"), "w") as fh:
+                fh.write(vuln)
+            with open(os.path.join(b, ".loophaltignore"), "w") as fh:
+                fh.write("vuln.py\n")
+            code, data = scan_many([a, b])
+            self.assertEqual(
+                [(f["rule_id"], os.path.basename(f["path"]))
+                 for f in data["findings"]],
+                [("SEC001", "other.py")],
+                "root a's disable must silence only root a, and each "
+                "root's ignore file must apply to that root alone")
+            self.assertEqual(data["summary"]["ignored"], 2,
+                             "ignored tallies must sum across roots "
+                             "(skip.py + vuln.py)")
+            self.assertEqual(code, 1)
+            # ...while a scan of b alone still fires SEC001: b must
+            # not inherit a's config.
+            _, data_b = scan_json(b)
+            self.assertTrue(any(f["rule_id"] == "SEC001"
+                                for f in data_b["findings"]),
+                            "root b must not inherit root a's config")
+
+    def test_overlapping_roots_different_spelling_and_config(self):
+        """A file reached through two overlapping roots with different
+        configs (so it is scanned twice) and different path spellings
+        must still be reported once (issue #197)."""
+        with tempfile.TemporaryDirectory() as base:
+            a = os.path.join(base, "proj")
+            sub = os.path.join(a, "sub")
+            os.makedirs(sub)
+            with open(os.path.join(sub, "vuln.py"), "w") as fh:
+                fh.write(self.VULN_A)
+            with open(os.path.join(a, ".loophalt.json"), "w") as fh:
+                json.dump({"severity": {"SEC001": "medium"}}, fh)
+            with open(os.path.join(sub, ".loophalt.json"), "w") as fh:
+                json.dump({}, fh)
+            spelled = os.path.join(a, ".", "sub")
+            _code, data = scan_many([a, spelled])
+            self.assertEqual(
+                len(data["findings"]), 1,
+                "duplicate finding reported for overlapping roots "
+                "with different spellings")
+
+    def test_missing_second_path_exits_2_and_names_it(self):
+        with tempfile.TemporaryDirectory() as base:
+            a, _b = self._tree(base)
+            missing = os.path.join(base, "no-such-dir")
+            proc = subprocess.run(
+                [sys.executable, SCANNER, "scan", a, missing,
+                 "--no-color"],
+                capture_output=True, text=True, cwd=ROOT)
+            self.assertEqual(proc.returncode, 2,
+                             "a missing path among several must exit 2")
+            self.assertIn("no-such-dir", proc.stderr)
+            self.assertNotIn("No loophalts found", proc.stdout)
+
+    def test_cache_spans_roots(self):
+        """--cache stays warm across roots: a second multi-root run
+        serves every unchanged file from the cache."""
+        with tempfile.TemporaryDirectory() as base:
+            a, b = self._tree(base)
+            cache = os.path.join(base, "cache.json")
+            code1, data1 = scan_many([a, b], "--cache", cache)
+            self.assertEqual(data1["summary"]["cached"], 0,
+                             "cold multi-root cache should serve nothing")
+            code2, data2 = scan_many([a, b], "--cache", cache)
+            self.assertEqual(data2["summary"]["cached"], 3,
+                             "warm multi-root cache should serve all "
+                             "three files")
+            self.assertEqual(data1["findings"], data2["findings"])
+            self.assertEqual(code1, code2)
+
+    def test_shared_file_uses_each_root_config(self):
+        """A file reachable through two roots is scanned under each
+        root's config: the result is the union of the separate runs
+        in either root order, so a finding hidden by one root's
+        config is still reported by the other."""
+        vuln = 'API_KEY = "sk-live-abcdef1234567890"\n'
+        with tempfile.TemporaryDirectory() as base:
+            shared = os.path.join(base, "shared")
+            os.mkdir(shared)
+            with open(os.path.join(shared, "vuln.py"), "w") as fh:
+                fh.write(vuln)
+            # Root a disables SEC001; root b (the shared dir) has no
+            # config, so it must still fire SEC001 for the shared
+            # file.
+            with open(os.path.join(base, ".loophalt.json"), "w") as fh:
+                json.dump({"disable": ["SEC001"]}, fh)
+            for roots in ([base, shared], [shared, base]):
+                code, data = scan_many(roots)
+                self.assertEqual(code, 1)
+                self.assertTrue(
+                    any(f["rule_id"] == "SEC001"
+                        and f["path"].endswith(
+                            os.path.join("shared", "vuln.py"))
+                        for f in data["findings"]),
+                    f"SEC001 must fire for the shared file under "
+                    f"roots {roots}: root order must not hide it")
+
+    def test_overlapping_roots_preserve_default_output_and_exit(self):
+        """Without --fail-on, duplicate display severity and exit code
+        stay compatible with the previous behavior."""
+        with tempfile.TemporaryDirectory() as base:
+            shared = os.path.join(base, "shared")
+            os.mkdir(shared)
+            with open(os.path.join(shared, "app.py"), "w") as fh:
+                fh.write(self.VULN_A)
+            with open(os.path.join(base, ".loophalt.json"), "w") as fh:
+                json.dump({"severity": {"SEC001": "medium"}}, fh)
+            with open(os.path.join(shared, ".loophalt.json"), "w") as fh:
+                json.dump({"severity": {"SEC001": "critical"}}, fh)
+
+            code, report = scan_many([base, shared])
+            findings = [f for f in report["findings"]
+                        if f["rule_id"] == "SEC001"
+                        and f["path"].endswith(
+                            os.path.join("shared", "app.py"))]
+            self.assertEqual(len(findings), 1,
+                             "the overlapping file should produce one finding")
+            self.assertEqual(findings[0]["severity"], "medium",
+                             "deduplication must preserve the first displayed severity")
+            self.assertEqual(code, 0,
+                             "omitting --fail-on must preserve the previous exit code")
+
+    def test_explicit_fail_on_agrees_with_displayed_severity(self):
+        """Issue #198: an explicit --fail-on must agree with the
+        displayed finding, not with a severity hidden in a duplicate
+        from another root."""
+        with tempfile.TemporaryDirectory() as base:
+            shared = os.path.join(base, "shared")
+            os.mkdir(shared)
+            with open(os.path.join(shared, "app.py"), "w") as fh:
+                fh.write(self.VULN_A)
+            with open(os.path.join(base, ".loophalt.json"), "w") as fh:
+                json.dump({"severity": {"SEC001": "medium"}}, fh)
+            with open(os.path.join(shared, ".loophalt.json"), "w") as fh:
+                json.dump({"severity": {"SEC001": "critical"}}, fh)
+
+            code, report = scan_many([base, shared], "--fail-on", "high")
+            findings = [f for f in report["findings"]
+                        if f["rule_id"] == "SEC001"
+                        and f["path"].endswith(
+                            os.path.join("shared", "app.py"))]
+            self.assertEqual(len(findings), 1,
+                             "the overlapping file should produce one finding")
+            self.assertEqual(findings[0]["severity"], "medium",
+                             "threshold metadata must not alter report output")
+            self.assertEqual(code, 0,
+                             "a medium finding must not fail --fail-on high")
+            code, _ = scan_many([base, shared], "--fail-on", "medium")
+            self.assertEqual(code, 1,
+                             "a medium finding must fail --fail-on medium")
+
+    def test_symlink_spellings_both_scanned(self):
+        """Within one root, a file and a symlink to it are both
+        reported: a single-path scan listed both spellings before
+        multi-path, so dropping one would change single-path output."""
+        vuln = 'API_KEY = "sk-live-abcdef1234567890"\n'
+        with tempfile.TemporaryDirectory() as base:
+            target = os.path.join(base, "vuln.py")
+            with open(target, "w") as fh:
+                fh.write(vuln)
+            link = os.path.join(base, "link.py")
+            try:
+                os.symlink(target, link)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are not supported here")
+            code, data = scan_json(base)
+            self.assertEqual(code, 1)
+            hit = {os.path.basename(f["path"])
+                   for f in data["findings"] if f["rule_id"] == "SEC001"}
+            self.assertEqual(hit, {"vuln.py", "link.py"},
+                             "both spellings of the symlinked file "
+                             "must be reported")
+
+    def test_hidden_and_symlinked_directories_scanned(self):
+        """Hidden and symlinked directories are walked, symlink
+        loops terminate, and excluded directories stay excluded
+        even when reached through a symlink."""
+        with tempfile.TemporaryDirectory() as base:
+            project = os.path.join(base, "project")
+            outside = os.path.join(base, "outside")
+            os.makedirs(os.path.join(project, "real"))
+            os.makedirs(os.path.join(project, ".hidden"))
+            os.makedirs(os.path.join(project, ".git"))
+            os.makedirs(os.path.join(project, "node_modules"))
+            os.makedirs(outside)
+            for path in (
+                    os.path.join(project, "real", "vuln.py"),
+                    os.path.join(project, ".hidden", "vuln.py"),
+                    os.path.join(project, ".git", "vuln.py"),
+                    os.path.join(project, "node_modules", "vuln.py"),
+                    os.path.join(outside, "vuln.py")):
+                with open(path, "w") as fh:
+                    fh.write(self.VULN_A)
+            try:
+                os.symlink(outside, os.path.join(project, "linkdir"))
+                os.symlink(os.path.join(project, "real"),
+                           os.path.join(project, "alias"))
+                os.symlink(os.path.join(project, "node_modules"),
+                           os.path.join(project, "deps"))
+                os.symlink(project, os.path.join(project, "loop"))
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are not supported here")
+            code, data = scan_json(project)
+            self.assertEqual(code, 1)
+            paths = [f["path"].replace(os.sep, "/")
+                     for f in data["findings"]
+                     if f["rule_id"] == "SEC001"]
+            for suffix in ("real/vuln.py", ".hidden/vuln.py",
+                           "linkdir/vuln.py", "alias/vuln.py"):
+                self.assertTrue(any(p.endswith(suffix) for p in paths),
+                                f"missing finding for {suffix}: {paths}")
+            for suffix in (".git/vuln.py", "node_modules/vuln.py",
+                           "deps/vuln.py"):
+                self.assertFalse(any(p.endswith(suffix) for p in paths),
+                                 f"excluded finding for {suffix}: {paths}")
+
+    def test_cache_invalidates_when_root_ownership_changes(self):
+        """Moving a file between roots must not restore findings from
+        the old owner: two root plans with the same config sequence
+        but different root identities must not share a cache."""
+        vuln = 'API_KEY = "sk-live-abcdef1234567890"\n'
+        with tempfile.TemporaryDirectory() as base:
+            p = os.path.join(base, "p")
+            pa = os.path.join(p, "a")
+            pc = os.path.join(p, "c")
+            os.makedirs(pa)
+            os.makedirs(pc)
+            with open(os.path.join(pa, "vuln.py"), "w") as fh:
+                fh.write(vuln)
+            with open(os.path.join(pc, "clean.py"), "w") as fh:
+                fh.write("x = 1\n")
+            # Identical configs disabling SEC001 for a and c; p
+            # itself has no config, so it must fire SEC001 for
+            # p/a/vuln.py.
+            for d in (pa, pc):
+                with open(os.path.join(d, ".loophalt.json"), "w") as fh:
+                    json.dump({"disable": ["SEC001"]}, fh)
+            cache = os.path.join(base, "cache.json")
+            code1, data1 = scan_many([pa, p], "--cache", cache)
+            self.assertEqual(code1, 1,
+                             "root p must fire SEC001 for p/a/vuln.py")
+            self.assertTrue(any(f["rule_id"] == "SEC001"
+                                for f in data1["findings"]))
+            # Same config sequence, different owner: the second plan
+            # must not restore the first plan's cache entries.
+            code2, data2 = scan_many([pc, p], "--cache", cache)
+            self.assertEqual(code2, 1,
+                             "the second plan must still fire SEC001")
+            self.assertTrue(any(f["rule_id"] == "SEC001"
+                                and f["path"].endswith(
+                                    os.path.join("a", "vuln.py"))
+                                for f in data2["findings"]),
+                            "stale cache entries from the old owner "
+                            "must not hide the finding")
+
+
+class TestShellCompletions(unittest.TestCase):
+    """Shell completions stay in sync with the CLI (issue #52).
+
+    Every long flag in `loophalt scan --help` must appear in both
+    completion files, so a new flag cannot land without completion
+    support. `bash -n` guards the bash script's syntax.
+    """
+
+    COMPLETIONS = ("completions/loophalt.bash", "completions/_loophalt")
+
+    def _scan_help_flags(self):
+        proc = subprocess.run(
+            [sys.executable, SCANNER, "scan", "--help"],
+            capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(proc.returncode, 0,
+                         "loophalt scan --help must exit 0")
+        return sorted(set(re.findall(r"--[a-z][a-z-]*", proc.stdout)))
+
+    def _completion_text(self, name):
+        path = os.path.join(ROOT, name)
+        self.assertTrue(os.path.exists(path), f"{name} is missing")
+        with open(path) as fh:
+            return fh.read()
+
+    def test_completions_cover_all_scan_flags(self):
+        flags = self._scan_help_flags()
+        self.assertIn("--severity", flags)
+        for name in self.COMPLETIONS:
+            text = self._completion_text(name)
+            self.assertIn("scan", text,
+                          f"{name} does not complete the scan subcommand")
+            missing = [f for f in flags if f not in text]
+            self.assertFalse(
+                missing, f"{name} is missing flags: {missing}")
+
+    def test_completions_cover_severity_choices(self):
+        for name in self.COMPLETIONS:
+            text = self._completion_text(name)
+            for choice in ("critical", "high", "medium"):
+                self.assertIn(
+                    choice, text,
+                    f"{name} does not offer --severity choice {choice}")
+
+    def test_zsh_completion_covers_every_scan_path(self):
+        """The zsh completion must offer file/directory completion for
+        every scan path, not just the first one: `scan` takes several
+        paths (issue #47)."""
+        text = self._completion_text("completions/_loophalt")
+        self.assertIn("*:scan target:_files", text,
+                      "zsh completion must complete every scan path")
+        self.assertNotIn("1:scan target:_files", text,
+                         "zsh completion must not limit file "
+                         "completion to the first scan path")
+
+    def test_bash_completion_syntax(self):
+        proc = subprocess.run(
+            ["bash", "-n",
+             os.path.join(ROOT, "completions", "loophalt.bash")],
+            capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0,
+                         f"bash -n failed: {proc.stderr}")
+
+    def test_bash_equals_completion_offers_fail_on_choices(self):
+        completion = self._completion_text(
+            "completions/loophalt.bash").replace("\r\n", "\n")
+        script = (
+            completion + '\nCOMP_WORDS=(loophalt scan --fail-on=); '
+            'COMP_CWORD=2; _loophalt; printf "%s\\n" "${COMPREPLY[@]}"'
+        )
         proc = subprocess.run(
             ["bash"], input=script.encode("utf-8"), capture_output=True)
         self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
