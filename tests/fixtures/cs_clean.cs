@@ -448,3 +448,23 @@ public async Task FetchWithCredentialSafe(string token, string pw)
     var loginBody = new StringContent("{\"password\": \"" + pw + "\"}");
     var login = await http.PostAsync("https://api.example.com/login", loginBody); // SEC007-safe: credential in the POST body
 }
+// --- Issue #709: ERR001 stays silent for generic messages / server-side logging ---
+public IActionResult GenericErrorMessage()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine(ex.Message); // ERR001-safe: logged server-side only
+        return StatusCode(500, "Internal error"); // ERR001-safe: generic message
+    }
+}
+
+public IResult GenericProblem()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine(ex.ToString()); // ERR001-safe: logged server-side only
+        return Results.Problem("Something went wrong"); // ERR001-safe: generic message
+    }
+}

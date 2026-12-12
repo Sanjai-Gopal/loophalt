@@ -463,3 +463,43 @@ public async Task FetchWithCredentialInUrl(string token, string apiKey)
     var resp5 = await http.GetStringAsync("https://api.example.com/data?access_token=<redacted>"); // SEC007 (GetStringAsync)
     var resp6 = await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://api.example.com/data?token=<redacted>")); // SEC007 (inline message)
 }
+// --- Issue #709: ERR001 exception details sent to the client ---
+public IActionResult LeakExceptionMessage()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex) { return StatusCode(500, ex.Message); } // ERR001
+}
+
+public IResult LeakExceptionToString()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex) { return Results.Problem(ex.ToString()); } // ERR001
+}
+
+public IResult LeakExceptionBadRequest()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex) { return Results.BadRequest(ex.Message); } // ERR001
+}
+
+public IActionResult LeakStackTrace()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex) { return Content(ex.StackTrace); } // ERR001
+}
+
+public IResult LeakExceptionAssigned()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex)
+    {
+        var problem = Results.Problem(ex.Message); // ERR001
+        return problem;
+    }
+}
+
+public void LeakExceptionWrite(HttpResponse Response)
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex) { Response.Write(ex.Message); } // ERR001
+}

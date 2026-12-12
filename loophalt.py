@@ -415,6 +415,11 @@ CACHE_VERSION = 164
 # native library path are now reported and caches need rescanning.
 # Version 167 was assigned for this PR by the maintainer.
 CACHE_VERSION = 167
+# v181: ERR001 now checks C# files (issue #709), so previously silent
+# `return StatusCode(500, ex.Message)` / `Results.Problem(ex.ToString())`
+# responses are now reported. Version 181 was reserved for this PR by
+# the maintainer.
+CACHE_VERSION = 181
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -11734,6 +11739,19 @@ def rule_ERR001(ctx):
         "go": [r"(?i)(http\.Error|WriteHeader)[^;\n]*err\.Error\(\)"],
         "php": [r"\b(die|echo|print)\s*\(\s*\$e->getMessage\s*\(\s*\)",
                 r"\becho\s+\$e->getMessage\s*\(\s*\)"],
+        # C# (issue #709): ASP.NET Core handlers commonly return the
+        # exception straight to the caller — `return StatusCode(500,
+        # ex.Message)`, minimal-API `Results.Problem(ex.ToString())` /
+        # `Results.BadRequest(ex.Message)` and `Content(ex.StackTrace)`.
+        # The first two patterns cover any `return` carrying the
+        # exception's Message / StackTrace / ToString(); the last two
+        # cover the same response helpers when the result is assigned
+        # instead of returned. A generic message or server-side-only
+        # logging (Console.Error.WriteLine(ex.Message)) stays silent.
+        "cs": [r"\breturn\b[^;\n]*\b(?:ex|e|error|exception|err)\.(?:InnerException\.)?(?:Message|StackTrace)\b",
+               r"\breturn\b[^;\n]*\b(?:ex|e|error|exception|err)\.ToString\s*\(\s*\)",
+               r"\b(?:Results\.(?:Problem|BadRequest|Json|Content)|Problem|StatusCode|Ok|BadRequest|Json|Content|Response\.Write)\s*\([^;\n]*\b(?:ex|e|error|exception|err)\.(?:InnerException\.)?(?:Message|StackTrace)\b",
+               r"\b(?:Results\.(?:Problem|BadRequest|Json|Content)|Problem|StatusCode|Ok|BadRequest|Json|Content|Response\.Write)\s*\([^;\n]*\b(?:ex|e|error|exception|err)\.ToString\s*\(\s*\)"],
     }
     return regex_rule(
         ctx, "ERR001", "medium", "Exception details leaked to client", pats,
@@ -21813,7 +21831,7 @@ RULES = [
     ("JWT001", ("js", "py", "php", "go", "rs", "cs"), rule_JWT001),
     ("TLS001", ("js", "py", "php", "rb", "rs"), rule_TLS001),
     ("DBG001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_DBG001),
-    ("ERR001", ("js", "py", "go", "php", "rb"), rule_ERR001),
+    ("ERR001", ("js", "py", "go", "php", "rb", "cs"), rule_ERR001),
     ("PROTO001", ("js",), rule_PROTO001),
     ("DESER001", ("js", "py", "php", "cs"), rule_DESER001),
     ("NOSQL001", ("js", "py", "php", "go", "cs", "rs"), rule_NOSQL001),
