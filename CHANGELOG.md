@@ -313,6 +313,18 @@ All notable changes to Loophalt (formerly Loophole) are documented here.
   string stay silent. Ruby fixtures extended and covered by
   selftest; `scan --rules` lists XSS005 with `js,go,py,rb`;
   `CACHE_VERSION` 80.
+- **SEC007 ported to C# (fixes #779)** — `HttpClient.GetAsync` /
+  `PostAsync` / `SendAsync` / `GetStringAsync` and
+  `new HttpRequestMessage(...)` now fire SEC007 (medium, CWE-598)
+  when the URL carries a credential-shaped query parameter
+  (`?api_key=` / `?token=` / `?password=` and the other `_SEC007_PARAM`
+  names): a literal, `$"..."`-interpolated, concatenated or
+  variable-built URL, and a request message built with such a URL
+  (the constructor line fires, as does the `SendAsync` of the message
+  variable). A credential in an `Authorization` header or a POST body,
+  and a non-sensitive parameter such as `?page=`, stay silent. C#
+  fixtures extended and covered by selftest; `scan --rules` lists
+  SEC007 with `py,js,rb,cs`; `CACHE_VERSION` 164.
 
 
 - **PERM001 ported to C# (fixes #839)** — a `FileSystemAccessRule`

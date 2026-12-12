@@ -450,4 +450,16 @@ public async Task RenderUserTemplate(HttpRequest Request)
     var parsed2 = Scriban.Template.Parse("Hello " + userTemplate); // SSTI001 (Scriban, concat)
     var compiled = RazorEngine.Engine.Razor.RunCompile(userTemplate, "key", null, null); // SSTI001 (RazorEngine)
     var parsedRazor = RazorEngine.Engine.Razor.Parse(userTemplate, null); // SSTI001 (RazorEngine Parse)
+// --- Issue #779: SEC007 credential in URL query string (C#) ---
+public async Task FetchWithCredentialInUrl(string token, string apiKey)
+{
+    var http = new HttpClient();
+    var resp = await http.GetAsync("https://api.example.com/data?api_key=<redacted>"); // SEC007 (literal)
+    var resp2 = await http.GetAsync($"https://api.example.com/data?token=<redacted>"); // SEC007 (interpolated)
+    var keyUrl = "https://api.example.com/data?api_key=" + apiKey;
+    var resp3 = await http.PostAsync(keyUrl, null); // SEC007 (variable-built URL)
+    var request = new HttpRequestMessage(HttpMethod.Get, "https://api.example.com/data?password=<redacted>"); // SEC007 (message URL)
+    var resp4 = await http.SendAsync(request); // SEC007 (request message variable)
+    var resp5 = await http.GetStringAsync("https://api.example.com/data?access_token=<redacted>"); // SEC007 (GetStringAsync)
+    var resp6 = await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://api.example.com/data?token=<redacted>")); // SEC007 (inline message)
 }

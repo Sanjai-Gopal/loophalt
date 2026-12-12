@@ -437,4 +437,14 @@ public async Task RenderFixedTemplate(HttpRequest Request)
     var compiled = RazorEngine.Engine.Razor.RunCompile("<h1>Hello</h1>", "key", null, null);
     var parsedRazor = RazorEngine.Engine.Razor.Parse("<h1>Hello</h1>", null);
     var withModel = Scriban.Template.Parse("<h1>{{ name }}</h1>").Render(new { name = Request.Query["name"] });
+// --- Issue #779: SEC007-safe credential placement (C#) ---
+public async Task FetchWithCredentialSafe(string token, string pw)
+{
+    var http = new HttpClient();
+    var request = new HttpRequestMessage(HttpMethod.Get, "https://api.example.com/data");
+    request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+    var resp = await http.SendAsync(request); // SEC007-safe: credential in a header
+    var page = await http.GetAsync("https://api.example.com/data?page=2"); // SEC007-safe: non-sensitive parameter
+    var loginBody = new StringContent("{\"password\": \"" + pw + "\"}");
+    var login = await http.PostAsync("https://api.example.com/login", loginBody); // SEC007-safe: credential in the POST body
 }
