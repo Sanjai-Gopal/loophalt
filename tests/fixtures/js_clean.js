@@ -9,6 +9,8 @@ const helmet = require('helmet');
 const API_KEY = process.env.API_KEY;
 const app = express();
 app.use(helmet());
+const csrf = require('csurf');
+app.use(csrf()); // CSRF001-safe: CSRF token middleware
 
 function requireAuth(req, res, next) {
   const token = jwt.verify(req.headers.authorization, process.env.JWT_SECRET, {
@@ -213,3 +215,28 @@ app.post('/upload-capped', (req, res) => {
 app.use(express.json({ limit: '100kb' })); // DOS001-safe: finite limit
 app.use(bodyParser.json({ limit: '10kb' })); // DOS001-safe: finite limit
 req.on('data', (chunk) => { uploadSink.write(chunk); }); // streamed, not buffered
+
+// --- Issue #857: Node http.Server WITH a timeout stays silent (TMO001-safe) ---
+const http = require('http');
+const timedServer = http.createServer((req, res) => { res.end('ok'); });
+timedServer.timeout = 5000; // TMO001-safe: timeout set
+timedServer.listen(8080);
+const timedServer2 = http.createServer((req, res) => { res.end('ok'); });
+timedServer2.setTimeout(5000); // TMO001-safe: setTimeout
+timedServer2.listen(8081);
+const timedServer3 = http.createServer({ headersTimeout: 60000, requestTimeout: 300000 }, (req, res) => { res.end('ok'); });
+timedServer3.listen(8082); // TMO001-safe: headersTimeout/requestTimeout options
+
+// --- Issue #970: LIB001 safe counterparts (must stay silent) ---
+const ffi = require('ffi-napi');
+const koffi = require('koffi');
+const fixedLib = ffi.Library('/usr/lib/libm.so.6', {}); // LIB001-safe: literal path
+const fixedKoffi = koffi.load('libssl.so'); // LIB001-safe: literal path
+process.dlopen(module, './build/Release/addon.node'); // LIB001-safe: literal path
+const ALLOWED_LIBS = { math: '/usr/lib/libm.so.6' };
+app.get('/load-allowed', (req, res) => {
+  const allowedLib = ffi.Library(ALLOWED_LIBS[req.query.name], {}); // LIB001-safe: allowlist-resolved
+  res.send('ok');
+});
+// ffi.Library(req.query.path, {}); // LIB001-safe: commented out
+const libNote = "koffi.load(req.query.lib)"; // LIB001-safe: sink named in a string

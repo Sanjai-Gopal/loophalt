@@ -330,3 +330,19 @@ app.post('/upload-raw', (req, res) => {
 const bodyChunks = [];
 request.on('data', (chunk) => { bodyChunks.push(chunk); }); // DOS001
 app.use(express.json({ limit: Infinity })); // DOS001
+
+// --- Issue #857: Node http.Server with no timeout (TMO001) ---
+const http = require('http');
+const server = http.createServer((req, res) => { res.end('ok'); });
+server.listen(8080); // TMO001
+
+// --- Issue #970: LIB001 native library from a user-controlled path ---
+const ffi = require('ffi-napi');
+const koffi = require('koffi');
+app.get('/load-lib', (req, res) => {
+  const lib = ffi.Library(req.query.path, {}); // LIB001
+  const klib = koffi.load(req.query.lib); // LIB001
+  process.dlopen(module, req.query.native); // LIB001
+  const built = ffi.Library('/opt/libs/' + req.query.name, {}); // LIB001
+  res.send('ok');
+});
