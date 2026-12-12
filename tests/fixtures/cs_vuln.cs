@@ -503,3 +503,11 @@ public void LeakExceptionWrite(HttpResponse Response)
     try { throw new Exception("boom"); }
     catch (Exception ex) { Response.Write(ex.Message); } // ERR001
 }
+
+// Post-quantum migration: quantum-vulnerable crypto
+class PqcVuln {
+    object RsaKey = RSA.Create(2048); // CRY008
+    object EcKey = ECDsa.Create(); // CRY009
+    object DsaKey = DSA.Create(); // CRY010
+    string Cipher = "aes-128-gcm"; // CRY011
+}

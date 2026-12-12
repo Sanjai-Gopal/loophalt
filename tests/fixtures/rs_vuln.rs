@@ -456,5 +456,12 @@ async fn crlf_axum(Query(params): Query<HashMap<String, String>>) -> HeaderMap {
     let mut headers = HeaderMap::new();
     let next = params.get("next").unwrap();
     headers.insert("X-Next", HeaderValue::from_str(next).unwrap()); // CRLF001
-    headers
+    headers}
+
+// Post-quantum migration: quantum-vulnerable crypto
+fn pqc_vuln() {
+    let _rsa: RsaPrivateKey = todo!(); // CRY008
+    let _ec = ecdsa::SigningKey::random(&mut OsRng); // CRY009
+    let _dsa: dsa::SigningKey = todo!(); // CRY010
+    let _cipher = "aes-128-gcm"; // CRY011
 }
