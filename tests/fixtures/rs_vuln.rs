@@ -444,3 +444,11 @@ fn debug_left_in_handler(x: u32) {
     dbg![x]; // DBG001
     let _ = y;
 }
+
+// Post-quantum migration: quantum-vulnerable crypto
+fn pqc_vuln() {
+    let _rsa: RsaPrivateKey = todo!(); // CRY008
+    let _ec = ecdsa::SigningKey::random(&mut OsRng); // CRY009
+    let _dsa: dsa::SigningKey = todo!(); // CRY010
+    let _cipher = "aes-128-gcm"; // CRY011
+}

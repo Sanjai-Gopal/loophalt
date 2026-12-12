@@ -411,8 +411,13 @@ CACHE_VERSION = 164
 CACHE_VERSION = 167
 # v181: ERR001 now checks C# files (issue #709), so leaked server errors are reported.
 CACHE_VERSION = 181
-# v182: DOCK006 detects Dockerfile downloads with TLS verification disabled.
-CACHE_VERSION = 182
+# v186: new post-quantum migration rules CRY008 (RSA), CRY009 (ECDH/
+# ECDSA), CRY010 (DH/DSA) and CRY011 (AES-128) now report previously
+# silent quantum-vulnerable crypto, so caches need rescanning.
+# Versions 182-185 are reserved for in-flight contributor PRs.
+CACHE_VERSION = 186
+# v187: DOCK006 Dockerfile downloads with disabled TLS verification are detected.
+CACHE_VERSION = 187
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -7615,6 +7620,122 @@ def rule_CRY007(ctx):
                         "Raise the cost: bcrypt::hash(pw, 12) "
                         "or higher (OWASP recommends at least 10)."))
     return out
+
+
+# --- Post-quantum cryptography (PQC) migration warnings -----------------
+# RSA, elliptic-curve, Diffie-Hellman and DSA are broken by Shor's
+# algorithm on a cryptographically relevant quantum computer, and
+# AES-128 loses half its strength to Grover's algorithm. Data captured
+# today can be decrypted later ("harvest now, decrypt later"), so new
+# code should plan migration to the NIST post-quantum standards:
+# ML-KEM (FIPS 203), ML-DSA (FIPS 204) and SLH-DSA (FIPS 205), ideally
+# in hybrid form (e.g. X25519 + ML-KEM) during the transition.
+
+_CRY008_PATS = {
+    "js": [re.compile(r"generateKeyPair(?:Sync)?\s*\(\s*['\"]rsa['\"]"),
+           re.compile(r"\bRSA-(?:OAEP|PSS)\b|\bRSASSA\b")],
+    "py": [re.compile(r"\brsa\.generate_private_key\s*\("),
+           re.compile(r"\bRSA\.generate\s*\("),
+           re.compile(r"\brsa\.newkeys\s*\("),
+           re.compile(r"\bPKCS1_(?:v1_5|OAEP)\b")],
+    "go": [re.compile(r"\brsa\.(?:GenerateKey|EncryptOAEP|EncryptPKCS1v15|SignPSS|SignPKCS1v15)\b")],
+    "php": [re.compile(r"\bOPENSSL_KEYTYPE_RSA\b")],
+    "cs": [re.compile(r"\bRSA\.Create\s*\("),
+           re.compile(r"\bRSACryptoServiceProvider\b"),
+           re.compile(r"\bRSAEncryptionPadding\b")],
+    "rb": [re.compile(r"OpenSSL::PKey::RSA\b")],
+    "rs": [re.compile(r"\bRsa(?:Private|Public)Key\b"),
+           re.compile(r"\brsa::Pkcs1v15")],
+}
+
+
+def rule_CRY008(ctx):
+    """RSA key generation/encryption/signing (quantum-vulnerable)."""
+    return regex_rule(
+        ctx, "CRY008", "medium",
+        "RSA is quantum-vulnerable (post-quantum migration)", _CRY008_PATS,
+        "Shor's algorithm breaks RSA on a cryptographically relevant "
+        "quantum computer; traffic captured today can be decrypted "
+        "later (harvest now, decrypt later).",
+        "Plan migration to ML-KEM (FIPS 203) for key establishment and "
+        "ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) for signatures, "
+        "preferably hybrid (e.g. X25519 + ML-KEM) during transition.")
+
+
+_CRY009_PATS = {
+    "js": [re.compile(r"generateKeyPair(?:Sync)?\s*\(\s*['\"]ec['\"]"),
+           re.compile(r"\bcreateECDH\s*\("),
+           re.compile(r"['\"]ECDSA['\"]|['\"]ECDH['\"]")],
+    "py": [re.compile(r"\bec\.generate_private_key\s*\("),
+           re.compile(r"\bECDSA\s*\(|\bECDH\s*\("),
+           re.compile(r"\bec\.(?:SECP256R1|SECP384R1|SECP521R1|SECP256K1)\b")],
+    "go": [re.compile(r"\becdsa\.GenerateKey\b|\becdh\.(?:P256|P384|P521|X25519)\b"),
+           re.compile(r"\belliptic\.(?:P224|P256|P384|P521)\b")],
+    "php": [re.compile(r"\bOPENSSL_KEYTYPE_EC\b")],
+    "cs": [re.compile(r"\bECDsa\.Create\s*\("),
+           re.compile(r"\bECDiffieHellman\.Create\s*\(")],
+    "rb": [re.compile(r"OpenSSL::PKey::EC\b")],
+    "rs": [re.compile(r"\becdsa::|\bp256::|\bk256::|\bp384::")],
+}
+
+
+def rule_CRY009(ctx):
+    """Elliptic-curve crypto ECDH/ECDSA (quantum-vulnerable)."""
+    return regex_rule(
+        ctx, "CRY009", "medium",
+        "Elliptic-curve crypto is quantum-vulnerable (post-quantum "
+        "migration)", _CRY009_PATS,
+        "Shor's algorithm breaks ECDH and ECDSA on a cryptographically "
+        "relevant quantum computer; captured traffic can be decrypted "
+        "later (harvest now, decrypt later).",
+        "Plan migration to ML-KEM (FIPS 203) for key establishment and "
+        "ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) for signatures, "
+        "preferably hybrid (e.g. X25519 + ML-KEM) during transition.")
+
+
+_CRY010_PATS = {
+    "js": [re.compile(r"\bcreateDiffieHellman\s*\("),
+           re.compile(r"generateKeyPair(?:Sync)?\s*\(\s*['\"](?:dsa|dh)['\"]")],
+    "py": [re.compile(r"\bdh\.generate_parameters\s*\("),
+           re.compile(r"\bdsa\.generate_private_key\s*\(")],
+    "go": [re.compile(r"\bdsa\.(?:GenerateParameters|GenerateKey)\b")],
+    "php": [re.compile(r"\bOPENSSL_KEYTYPE_(?:DH|DSA)\b")],
+    "cs": [re.compile(r"\bDSA\.Create\s*\("),
+           re.compile(r"\bDSACryptoServiceProvider\b")],
+    "rb": [re.compile(r"OpenSSL::PKey::(?:DH|DSA)\b")],
+    "rs": [re.compile(r"\bdsa::SigningKey\b|\bDiffieHellman\b")],
+}
+
+
+def rule_CRY010(ctx):
+    """Diffie-Hellman / DSA (quantum-vulnerable)."""
+    return regex_rule(
+        ctx, "CRY010", "medium",
+        "Diffie-Hellman/DSA is quantum-vulnerable (post-quantum "
+        "migration)", _CRY010_PATS,
+        "Shor's algorithm breaks finite-field Diffie-Hellman and DSA "
+        "on a cryptographically relevant quantum computer; captured "
+        "traffic can be decrypted later (harvest now, decrypt later).",
+        "Plan migration to ML-KEM (FIPS 203) for key establishment and "
+        "ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) for signatures, "
+        "preferably hybrid (e.g. X25519 + ML-KEM) during transition.")
+
+
+_CRY011_PATS = {
+    lang: [re.compile(r"(?i)\baes[-_ ]?128\b|\bAes128\b")]
+    for lang in ("js", "py", "go", "php", "cs", "rb", "rs")
+}
+
+
+def rule_CRY011(ctx):
+    """AES-128 (Grover halves its strength; prefer AES-256)."""
+    return regex_rule(
+        ctx, "CRY011", "medium",
+        "AES-128 is quantum-weakened (prefer AES-256)", _CRY011_PATS,
+        "Grover's algorithm halves symmetric key strength, so AES-128 "
+        "offers only about 64 bits of post-quantum security.",
+        "Use AES-256-GCM (or ChaCha20-Poly1305 with a 256-bit key) for "
+        "data that must stay confidential in the quantum era.")
 
 
 _CRY003_PATS = {
@@ -21840,6 +21961,10 @@ RULES = [
     ("CRY002", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY002),
     ("CRY006", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY006),
     ("CRY007", ("js", "py", "cs", "php", "go", "rb", "rs"), rule_CRY007),
+    ("CRY008", ("js", "py", "go", "php", "cs", "rb", "rs"), rule_CRY008),
+    ("CRY009", ("js", "py", "go", "php", "cs", "rb", "rs"), rule_CRY009),
+    ("CRY010", ("js", "py", "go", "php", "cs", "rb", "rs"), rule_CRY010),
+    ("CRY011", ("js", "py", "go", "php", "cs", "rb", "rs"), rule_CRY011),
     ("CRY003", ("js", "py", "go", "php", "cs", "rs"), rule_CRY003),
     ("CRY004", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY004),
     ("EVAL001", ("js", "py", "go", "php"), rule_EVAL001),
@@ -22009,6 +22134,7 @@ RULE_CWE = {
     # Weak / broken crypto (CWE-327); hardcoded IV (CWE-329);
     # password hashing (CWE-916).
     "CRY001": "CWE-916", "CRY002": "CWE-916", "CRY006": "CWE-916", "CRY007": "CWE-916", "CRY003": "CWE-327",
+    "CRY008": "CWE-327", "CRY009": "CWE-327", "CRY010": "CWE-327", "CRY011": "CWE-327",
     "CRY004": "CWE-329", "CRY005": "CWE-327",
     # Code / eval injection (CWE-95); PHP external variable
     # modification (CWE-473); template injection (CWE-1336).
