@@ -318,6 +318,56 @@ async fn mass_read_only(Json(user): Json<User>) {
 async fn mass_config_safe() {
     let cfg: Config = serde_json::from_str(include_str!("config.json")).unwrap();
     db.insert(cfg).await;
+// Issue #838: LOG001 stays silent — a user id, a token fingerprint,
+// a sensitive word in the message alone, or a guarded value.
+fn log001_rust_clean() {
+    let user_id = "user-42";
+    let fingerprint = "tok_9f8e";
+    log::info!("user {} logged in", user_id);
+    tracing::info!("token fingerprint: {}", fingerprint);
+    println!("Password reset requested");
+    eprintln!("login failed for user {}", user_id);
+    log::warn!("auth token rejected for user {}", user_id);
+    let _ = (user_id, fingerprint);
+}
+
+// libloading with fixed paths (issue #859): literal, literal-var,
+// fixed-directory join, match-allowlisted and reassigned-to-constant
+// paths stay silent.
+fn load_fixed_library(user: &str) {
+    let _l1 = unsafe { libloading::Library::new("/opt/plugins/auth.so").unwrap() };
+    let p = "/opt/plugins/auth.so";
+    let _l2 = unsafe { libloading::Library::new(p).unwrap() };
+    let joined = std::path::Path::new("/opt/plugins").join("auth.so");
+    let _l3 = unsafe { libloading::Library::new(joined).unwrap() };
+    let allowed = match user { "a" => "/opt/plugins/a.so", _ => "/opt/plugins/b.so" };
+    let _l4 = unsafe { libloading::Library::new(allowed).unwrap() };
+    let mut reassigned = format!("/opt/plugins/{}.so", user);
+    reassigned = "/opt/plugins/auth.so".to_string();
+    let _l5 = unsafe { libloading::Library::new(&reassigned).unwrap() };
+    let _ = (_l1, _l2, _l3, _l4, _l5);
+// Strong ciphers stay silent (CRY003, issue #696).
+fn strong_ciphers(key: &[u8]) {
+    let _aes = aes::Aes128::new(key.into()); // CRY003-safe
+    let _chacha = chacha20::ChaCha20Poly1305::new(key.into()); // CRY003-safe
+}
+}
+
+// DBG001 clean (issue #930): a debugging aid inside a test module is
+// development practice, and a call named only in a comment or a string
+// literal is not live code.
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn debug_in_test() {
+        let value = 1;
+        dbg!(value);
+    }
+}
+
+fn commented_and_quoted_dbg(x: u32) {
+    // dbg!(x); — removed before shipping.
+    let _example = "dbg!(x)";
 }
 
 // --- Issue #834: CRLF001 Rust safe counterparts (must stay silent) ---

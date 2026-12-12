@@ -392,6 +392,57 @@ async fn mass_from_body(body: String) {
 async fn mass_alias(Json(user): Json<models::User>) { // MASS001
     let u = user.clone();
     diesel::insert_into(users::table).values(&u).execute(conn);
+// Issue #838: LOG001 ported to Rust — log / tracing macros and the
+// std print macros writing a password / token / secret to the log.
+fn log001_rust_sensitive() {
+    let password = "hunter2-hunter2";
+    let token = "tok_live_9f8e7d6c5b4a";
+    let secret = "sk_live_1a2b3c4d5e6f";
+    log::info!("login attempt with password {}", password); // LOG001
+    log::error!("auth failed for token {}", token); // LOG001
+    tracing::warn!("secret rejected: {}", secret); // LOG001
+    println!("password is {}", password); // LOG001
+    eprintln!("token {} expired", token); // LOG001
+    log::debug!("login failed for {password}"); // LOG001
+    let _ = (password, token, secret);
+}
+
+// Native library from a user-controlled path (issue #859): libloading
+// Library::new over caller-supplied or built paths.
+fn load_user_library(path: &str, user: &str) {
+    let _l1 = unsafe { libloading::Library::new(path).unwrap() }; // LIB002 (param)
+    let name = std::env::args().nth(1).unwrap();
+    let _l2 = unsafe { libloading::Library::new(&name).unwrap() }; // LIB002 (tainted var)
+    let _l3 = unsafe { libloading::Library::new(format!("/opt/plugins/{}.so", user)).unwrap() }; // LIB002 (format!)
+    let p = std::path::Path::new("/opt/plugins").join(user);
+    let _l4 = unsafe { libloading::Library::new(p).unwrap() }; // LIB002 (join user name)
+    let mut built = String::from("/opt/plugins/");
+    built.push_str(user);
+    let _l5 = unsafe { libloading::Library::new(&built).unwrap() }; // LIB002 (push_str build)
+    let _ = (_l1, _l2, _l3, _l4, _l5);
+// Weak ciphers: DES / 3DES / RC4 (issue #696).
+use des::Des; // CRY003
+use rc4::Rc4; // CRY003
+
+fn weak_ciphers(key: &[u8]) {
+    let _des = Des::new(key.into()); // CRY003
+    let _tdes = des::TdesEde3::new(key.into()); // CRY003
+    let _tdes2 = TdesEde2::new(key.into()); // CRY003
+    let mut _rc4 = Rc4::new(key.into()); // CRY003
+}
+}
+
+// Issue #930: DBG001 ported to Rust — std's dbg! macro prints the
+// expression, file and line to stderr, so calls left in shipped code
+// leak runtime values into the logs.
+fn debug_left_in_handler(x: u32) {
+    dbg!(x); // DBG001
+    let y = dbg!(x + 1); // DBG001
+    std::dbg!(x); // DBG001
+    core::dbg!(x); // DBG001
+    dbg! { x }; // DBG001
+    dbg![x]; // DBG001
+    let _ = y;
 }
 
 // --- Issue #834: CRLF001 Rust — actix insert_header / axum HeaderValue::from_str ---

@@ -331,6 +331,7 @@ CACHE_VERSION = 93
 # response.headers[...] assignments setting weak security-header values
 # in Rails controllers are now reported and caches need rescanning.
 CACHE_VERSION = 101
+
 # v111: DOS001 now checks Python files (issue #916), so previously
 # silent Flask request-body reads with no MAX_CONTENT_LENGTH are now
 # reported and caches need rescanning.
@@ -353,6 +354,72 @@ CACHE_VERSION = 112
 # ReadToEndAsync / ReadToEnd calls with no size limit are now reported
 # and caches need rescanning.
 CACHE_VERSION = 113
+# v114: DOS001 now checks JavaScript files (issue #917), so previously
+# silent unbounded req.on('data') accumulation and express.json()
+# with an infinite limit are now reported and caches need rescanning.
+CACHE_VERSION = 114
+# v115: SSH001 now checks C# files (issue #711), so previously silent
+# SSH.NET HostKeyReceived handlers that set CanTrust = true
+# unconditionally are now reported.
+CACHE_VERSION = 115
+# v121: SES001 now checks Python files (issue #927), so previously silent
+# hand-rolled Django logins that write request.session[...] after
+# authenticate() without cycle_key()/flush() are now reported and caches
+# need rescanning.
+CACHE_VERSION = 121
+# v122: Python taint now respects function scope (issue #389), so a
+# same-named local no longer taints the module-level variable and
+# caches need rescanning.
+CACHE_VERSION = 122
+# v134: LIB002 now checks Rust files (issue #859), so previously silent
+# libloading::Library::new calls on a user-controlled path are now
+# reported and caches need rescanning. Version 134 assigned by the
+# maintainer for this PR, on top of the Python taint scope fix's 122.
+CACHE_VERSION = 134
+# v135: new Kubernetes checks must invalidate previously clean cache entries.
+CACHE_VERSION = 135
+# v139: CORS002 now checks C# files (issue #781), so previously silent
+# AllowAnyOrigin().AllowCredentials() and SetIsOriginAllowed(_ => true)
+# calls are now reported and caches need rescanning.
+CACHE_VERSION = 139
+# v140: SSTI001 now checks C# files (issue #705), so previously silent
+# RazorLight / Scriban / RazorEngine renders of a user-controlled
+# template string are now reported.
+CACHE_VERSION = 140
+# v141: TMO001 now checks JavaScript files (issue #857), so previously
+# silent Node http.Server starts with no timeout are now reported
+# and caches need rescanning.
+CACHE_VERSION = 141
+# v142: LIB001 now checks PHP files (issue #924), so previously silent
+# dl() calls with a user-controlled extension path are now reported
+# and caches need rescanning.
+CACHE_VERSION = 142
+# v143: DBG001 now checks Rust files (issue #930), so a previously silent
+# dbg!(...) macro call left in shipped code is now reported and caches
+# need rescanning.
+CACHE_VERSION = 143
+# v162: CRY003 now checks Rust files (issue #696), so previously silent
+# des / rc4 crate cipher uses are now reported and caches need
+# rescanning. Version 162 was reserved for this PR by the maintainer.
+CACHE_VERSION = 162
+# v163: LOG001 now checks Rust files (issue #838), so previously silent
+# log:: / tracing:: / println! calls writing a password, token or
+# secret are now reported and caches need rescanning.
+CACHE_VERSION = 163
+# v164: SEC007 now checks C# files (issue #779), so previously silent
+# HttpClient calls whose URL carries a credential query parameter are
+# now reported and caches need rescanning.
+CACHE_VERSION = 164
+# v167: LIB001 now checks JavaScript files (issue #970), so previously
+# silent ffi-napi / koffi / process.dlopen loads of a user-controlled
+# native library path are now reported and caches need rescanning.
+# Version 167 was assigned for this PR by the maintainer.
+CACHE_VERSION = 167
+# v181: ERR001 now checks C# files (issue #709), so previously silent
+# `return StatusCode(500, ex.Message)` / `Results.Problem(ex.ToString())`
+# responses are now reported. Version 181 was reserved for this PR by
+# the maintainer.
+CACHE_VERSION = 181
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -3502,6 +3569,126 @@ def _scope_spans(lines, lang):
     return spans
 
 
+# Python-only assignment forms that bind a name but are not plain `=`:
+# augmented assignment (`x += 1`) and the walrus operator (`(x := ...)`).
+_PY_AUG_ASSIGN = re.compile(
+    r"(?<![\w.])([A-Za-z_]\w*)\s*(?:\+=|-=|\*=|/=|//=|%=|\*\*=|&=|\|=|\^=|<<=|>>=)")
+_PY_WALRUS = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\s*:=")
+
+
+def _py_bound_names(code):
+    """Names one Python code line binds in its own scope (issue #389).
+
+    Plain assignment (mirroring find_tainted_vars, so a comparison
+    binds nothing), augmented assignment, walrus, for-loop targets and
+    `with` / `except` / `import ... as` targets. A plain `import a, b`
+    is not covered: it binds the module names, which essentially never
+    collide with a tainted variable. A `for` line only counts when it
+    ends in a colon, so a comprehension continuation starting with
+    `for` is not mistaken for a binding — comprehension variables are
+    scoped to the comprehension, not the function.
+    """
+    names = set()
+    for pat in ASSIGN_PATTERNS["py"]:
+        m = _assign_match(code, pat, "py")
+        if not m:
+            continue
+        # avoid `==`, `!=`, `<=`, `>=` false matches
+        if re.match(r"[A-Za-z_]\w*\s*[=!<>]=\s*", code[m.start():]):
+            continue
+        names.add(m.group(1))
+        break
+    for pat in (_PY_AUG_ASSIGN, _PY_WALRUS):
+        m = _assign_match(code, pat, "py")
+        if m:
+            names.add(m.group(1))
+    stripped = code.strip()
+    fm = re.match(r"for\s+(.+?)\s+in\s", stripped)
+    if fm and re.search(r":\s*(#.*)?$", stripped):
+        tgt = fm.group(1).strip()
+        if re.fullmatch(r"[A-Za-z_][\w\s,()]*", tgt):
+            names.update(re.findall(r"[A-Za-z_]\w*", tgt))
+    if (stripped.startswith(("with ", "except "))
+            or stripped.startswith("import ")
+            or stripped.startswith("from ")):
+        names.update(re.findall(r"\bas\s+([A-Za-z_]\w*)", code))
+    return names
+
+
+def _py_function_locals(lines):
+    """[(start, end, local_names)] for each Python function in lines.
+
+    local_names are the names bound inside that function body: its
+    parameters and the names bound by assignments, for-targets and
+    `with` / `except` / `import ... as` targets in its own lines —
+    lines of nested functions excluded, so a name assigned only inside
+    an inner def is not a local of the outer one. Names declared
+    `global` or `nonlocal` in the body are excluded: they bind in the
+    enclosing scope instead (issue #389).
+    """
+    spans = _function_spans(lines, "py")
+    out = []
+    for _name, start, end, params in spans:
+        nested = set()
+        for _n2, s2, e2, _p2 in spans:
+            if s2 > start and e2 <= end:
+                nested.update(range(s2, e2 + 1))
+        bound = {p for p in (params or []) if p}
+        declared = set()
+        for idx in range(start + 1, end + 1):
+            if idx in nested:
+                continue
+            code = _code_line(lines[idx], "py")
+            gm = re.match(r"\s*(global|nonlocal)\s+([A-Za-z_][\w\s,]*)",
+                          code)
+            if gm and not _in_string(code, gm.start(), "py"):
+                for nm in gm.group(2).split(","):
+                    nm = nm.strip()
+                    if re.match(r"^[A-Za-z_]\w*$", nm):
+                        declared.add(nm)
+                continue
+            bound |= _py_bound_names(code)
+        out.append((start, end, frozenset(bound - declared)))
+    return out
+
+
+def _py_scope_enter_into(state, origin, saved, entered, scopes, idx):
+    """Shadow function-local names in a running taint map (issue #389).
+
+    At a function's first line, save each of its local names' current
+    taint (if any) and remove it from `state`, so assignments to the
+    local inside the body never touch the module-level map. `saved` /
+    `entered` carry the bookkeeping for the matching exit call.
+    """
+    for start, _end, names in scopes:
+        if start == idx and start not in entered:
+            saved[start] = {name: (state.get(name), origin.get(name))
+                            for name in names}
+            for name in names:
+                state.pop(name, None)
+                origin.pop(name, None)
+            entered.add(start)
+
+
+def _py_scope_exit_from(state, origin, saved, entered, scopes, idx):
+    """Restore shadowed module-level taint past a function (issue #389).
+
+    Once replay passes a function's last line, each local name goes
+    back to the value saved on entry. Spans exit innermost-first, so
+    a nested function's restore cannot clobber its outer function's.
+    """
+    for start, end, _names in reversed(scopes):
+        if end < idx and start in entered:
+            for name, (desc, orig) in saved.pop(start).items():
+                if desc is None:
+                    state.pop(name, None)
+                    origin.pop(name, None)
+                else:
+                    state[name] = desc
+                    origin[name] = orig
+            entered.discard(start)
+
+
 def _taint_note(var, src, sink):
     """Human-readable taint flow note, or None."""
     if var:
@@ -3544,6 +3731,13 @@ class Ctx:
         self._asof_state = {}
         self._asof_origin = {}
         self._seed_saved = {}    # scoped-seed index -> prior taint (or None)
+        # Python function scopes (issue #389): (start, end, local names)
+        # plus the save/restore bookkeeping for the taint replay, so a
+        # same-named local never leaks into module scope.
+        self._py_scopes = (_py_function_locals(lines) if lang == "py"
+                           else [])
+        self._py_scope_saved = {}  # span start -> {name: (desc, origin)}
+        self._py_scope_entered = set()  # span starts currently shadowed
         self._fmt_asof_line = 0  # lines replayed into _fmt_asof_state (rs)
         self._fmt_asof_state = set()
         self._fmt_stmts = None  # [(lineno, indent, col, off, stmt)] (rb)
@@ -3794,6 +3988,27 @@ class Ctx:
                 self._seed_saved[k] = self._asof_state.get(name)
                 self._asof_state[name] = desc
 
+    def _py_scope_enter(self, idx):
+        """Shadow Python function-local names at a def line (issue #389).
+
+        Runs before _scope_seeds, so a seeded parameter still lands on
+        top of the shadowed name instead of being popped with it.
+        """
+        _py_scope_enter_into(self._asof_state, self._asof_origin,
+                             self._py_scope_saved, self._py_scope_entered,
+                             self._py_scopes, idx)
+
+    def _py_scope_exit(self, idx):
+        """Restore shadowed module-level taint past a def (issue #389).
+
+        Runs after _scope_seeds, so a seed's restore (which saved its
+        prior after the shadow pop, i.e. None) cannot clobber the
+        module value restored here.
+        """
+        _py_scope_exit_from(self._asof_state, self._asof_origin,
+                            self._py_scope_saved, self._py_scope_entered,
+                            self._py_scopes, idx)
+
     def taint_asof(self, lineno):
         """Tainted variables as of a sink line (1-based, inclusive).
 
@@ -3802,20 +4017,30 @@ class Ctx:
         incremental; going backwards restarts it. Inside a for/while body
         the next iteration also reaches the sink with whatever taint the
         rest of the body leaves behind (loop back-edge), so that is added.
+        For Python, a name assigned inside a function is a local of that
+        function (unless declared `global` / `nonlocal`): it is shadowed
+        on entry and restored on exit, so it never taints the same-named
+        module-level variable (issue #389).
         """
         if lineno < self._asof_line:
             self._asof_line = 0
             self._asof_state = {}
             self._asof_origin = {}
             self._seed_saved = {}
+            self._py_scope_saved = {}
+            self._py_scope_entered = set()
         while self._asof_line < lineno:
             j = self._asof_line
+            self._py_scope_enter(j)
             self._scope_seeds(j)
+            self._py_scope_exit(j)
             _taint_step(self._asof_state, self._asof_origin,
                         self.lines[j], self.lang, returners=self.returners)
             self._asof_line += 1
         idx = lineno - 1
+        self._py_scope_enter(idx)
         self._scope_seeds(idx)
+        self._py_scope_exit(idx)
         result = dict(self._asof_state)
         for j in _enclosing_loops(self.lines, idx):
             # The back-edge taint of a loop is the taint its whole body
@@ -3828,9 +4053,15 @@ class Ctx:
             tail = self._loop_tail_cache.get(j)
             if tail is None:
                 tail, tail_origin = {}, {}
-                for line in self.lines[j + 1:_loop_end(self.lines, j) + 1]:
-                    _taint_step(tail, tail_origin, line, self.lang,
-                                returners=self.returners)
+                tail_saved, tail_entered = {}, set()
+                for k in range(j + 1, _loop_end(self.lines, j) + 1):
+                    _py_scope_enter_into(tail, tail_origin, tail_saved,
+                                         tail_entered, self._py_scopes, k)
+                    _taint_step(tail, tail_origin, self.lines[k],
+                                self.lang, returners=self.returners)
+                _py_scope_exit_from(tail, tail_origin, tail_saved,
+                                    tail_entered, self._py_scopes,
+                                    len(self.lines))
                 self._loop_tail_cache[j] = tail
             result.update(tail)
         return result
@@ -7403,6 +7634,9 @@ _CRY003_PATS = {
     "cs": [re.compile(r"\bDES\.Create\s*\("), re.compile(r"\bTripleDES\.Create\s*\("),
            re.compile(r"\bDESCryptoServiceProvider\b"),
            re.compile(r"\bTripleDESCryptoServiceProvider\b")],
+    "rs": [re.compile(r"\bdes::Des\b"), re.compile(r"\bDes::new\s*\("),
+           re.compile(r"\bTdesEde[23]\b"), re.compile(r"\brc4::Rc4\b"),
+           re.compile(r"\bRc4::new\s*\(")],
 }
 
 
@@ -7860,8 +8094,154 @@ def _lib001_dynamic(first, ctx, lineno):
     return taint_var, taint_src
 
 
+
+_LIB001_PHP_SINK = re.compile(r"(?<![\w$>:])dl\s*\(")
+
+
+def _lib001_php(ctx):
+    """PHP dl() with a user-controlled extension path (issue #924).
+
+    dl() loads a shared extension at runtime and runs its initialisers,
+    so dl($_GET['ext']) is arbitrary native code execution — the PHP
+    counterpart of the ctypes shape above. Flags a tainted argument
+    (superglobal, or a variable assigned from one) and a dynamically
+    built one (concatenation or double-quoted interpolation involving a
+    variable), mirroring the Python dynamic-argument test. A literal
+    path (dl('gd.so')), a bare variable of unknown origin with no
+    taint visible in this file, and method/static/variable-function
+    calls ($obj->dl(), Foo::dl(), $dl(...)) stay silent, as do sinks
+    named only in a comment or a string.
+    """
+    out = []
+    for i, line in enumerate(ctx.lines, 1):
+        code = _strip_line_comment(line, ("//", "#"))
+        matches = list(_LIB001_PHP_SINK.finditer(code))
+        if not matches:
+            continue
+        real_idx = [j for j, m in enumerate(matches)
+                    if not _in_string(code, m.start(), "php")]
+        if not real_idx:
+            continue
+        yields = list(_iter_call_args(ctx.lines, i,
+                                      r"(?<![\w$>:])dl"))
+        for j in real_idx:
+            if j >= len(yields):
+                continue
+            first = _first_arg(yields[j]).strip()
+            if not first or _is_constant_payload(first):
+                continue
+            tainted_here = _php_tainted_asof(ctx.lines, i)
+            taint_var, taint_src = _flow_in(first, tainted_here, "php")
+            dynamic = (
+                # concatenation with a variable: '/usr/lib/' . $name
+                re.search(r"\$[A-Za-z_]\w*\s*\.|\.\s*\$[A-Za-z_]",
+                          first) is not None
+                # double-quoted interpolation: "{$name}.so" / "$name.so"
+                or (first.startswith('"')
+                    and re.search(r"\$[A-Za-z_{]", first) is not None)
+            )
+            if not (dynamic or taint_var or taint_src):
+                continue
+            out.append(ctx.hit(
+                "LIB001", "high",
+                "Native library loaded from a user-controlled path (PHP)",
+                i,
+                "dl() loads a shared extension at runtime and runs its "
+                "initialisers with the process's privileges — a path "
+                "the user controls is arbitrary native code execution, "
+                "the same risk class as an unsafe deserializer.",
+                "Load only extensions from a fixed, allowlisted set: "
+                "resolve the requested name against a hardcoded list "
+                "and reject anything else, or load extensions via "
+                "php.ini instead of dl().",
+                taint=_taint_note(taint_var, taint_src, "dl")))
+    return out
+
+# Node counterparts of the ctypes sinks (issue #970): ffi-napi's
+# ffi.Library(path, {...}), koffi.load(path) and
+# process.dlopen(module, path) load and initialise arbitrary native
+# code from the given path. The path is the first argument except for
+# process.dlopen, where the module object comes first and the path is
+# second. The inline require(...) forms are the same sinks without a
+# named binding.
+_LIB001_JS_SINKS = [
+    ("ffi.Library", r"(?<![\w$.])ffi\s*\.\s*Library", 0),
+    ("ffi.Library",
+     r"require\s*\(\s*['\"]ffi-napi['\"]\s*\)\s*\.\s*Library", 0),
+    ("koffi.load", r"(?<![\w$.])koffi\s*\.\s*load", 0),
+    ("koffi.load",
+     r"require\s*\(\s*['\"]koffi['\"]\s*\)\s*\.\s*load", 0),
+    ("process.dlopen", r"(?<![\w$.])process\s*\.\s*dlopen", 1),
+]
+
+
+def _lib001_js_dynamic(first, ctx, lineno):
+    """(taint_var, taint_src) for a run-time-chosen JS library path,
+    else (None, None), mirroring _lib001_dynamic for Python.
+
+    A bare string literal (or a concatenation of literals) is a fixed
+    path, and a name resolved through an allowlist map
+    (ALLOWED_LIBS[req.query.name]) can only yield a hardcoded value,
+    so both stay silent. Template interpolation, concatenation with a
+    non-literal, a formatted variable and a tainted value all mean
+    the path is chosen at run time (issue #970).
+    """
+    if _fixed_string_expression(first, "js"):
+        return None, None
+    if is_single_string_literal(first) and "${" not in first:
+        return None, None
+    if re.fullmatch(r"[A-Za-z_$][\w$]*\s*\[.*\]", first, re.S):
+        return None, None  # allowlist-resolved name
+    taint_var, taint_src = ctx.flow(first, lineno)
+    dynamic = (
+        "${" in first
+        or re.search(r"""['"`]\s*\+\s*|\+\s*['"`]""", first) is not None
+        or first in ctx.formatted_at(lineno)
+    )
+    if not (dynamic or taint_var or taint_src):
+        return None, None
+    return taint_var, taint_src
+
+
+def _lib001_js(ctx):
+    out = []
+    for i, line in enumerate(ctx.lines, 1):
+        for name, pat, arg_index in _LIB001_JS_SINKS:
+            if not _gated_search(pat + r"\s*\(", line):
+                continue
+            for args in call_args_all(line, pat, lang="js"):
+                parts = _split_top_level_args(args)
+                if len(parts) <= arg_index:
+                    continue
+                first = parts[arg_index].strip()
+                if not first:
+                    continue
+                taint_var, taint_src = _lib001_js_dynamic(first, ctx, i)
+                if taint_var is None and taint_src is None:
+                    continue
+                out.append(ctx.hit(
+                    "LIB001", "high",
+                    "Native library loaded from a user-controlled path "
+                    "(JavaScript)",
+                    i,
+                    "ffi.Library() / koffi.load() / process.dlopen() "
+                    "load a shared library and run its initialisers "
+                    "with the process's privileges — a path the user "
+                    "controls is arbitrary native code execution, the "
+                    "same risk class as an unsafe deserializer.",
+                    "Load only libraries from a fixed, allowlisted "
+                    "directory: resolve the requested name against a "
+                    "hardcoded list and reject anything else.",
+                    taint=_taint_note(taint_var, taint_src, name)))
+    return out
+
+
 def rule_LIB001(ctx):
-    """Native library loaded from a user-controlled path (Python)."""
+    """Native library loaded from a user-controlled path (Python/PHP/JS)."""
+    if ctx.lang == "php":
+        return _lib001_php(ctx)
+    if ctx.lang == "js":
+        return _lib001_js(ctx)
     out = []
     sinks = list(_LIB001_SINKS)
     # `from ctypes import CDLL` puts the sink in the module namespace,
@@ -11157,6 +11537,77 @@ def _dbg001_cs(ctx, why, fix):
     return out
 
 
+_RS_DBG_CALL = re.compile(
+    r"(?<![\w:.])(?:(?:std|core)::)?dbg\s*!\s*[(\[{]")
+
+
+def _dbg001_rs_test_file(path):
+    """True when a Rust path looks like a test target.
+
+    Cargo compiles every .rs file directly under a tests/ directory as
+    an integration test, and *_test.rs / *_tests.rs are test-name
+    conventions; debug calls there are ordinary development practice.
+    A file nested below tests/ (this repo's fixtures, for instance) is
+    not a Cargo test target, so it still counts as shipped code.
+    """
+    parts = [p.lower() for p in re.split(r"[/\\]", path or "") if p]
+    if not parts:
+        return False
+    if parts[-1].endswith(("_test.rs", "_tests.rs")):
+        return True
+    return len(parts) >= 2 and parts[-2] == "tests"
+
+
+def _rs_blank_test_fns(code):
+    """Masked Rust code with test-only function bodies blanked, so a
+    debugging aid kept in a #[test] / #[cfg(test)] function is not
+    read as shipped code."""
+    out = list(code)
+    for m in re.finditer(
+            r"#\[\s*(?:test|cfg\s*\(\s*test\s*\))\s*\]\s*"
+            r"(?:#\[[^\]]*\]\s*)*"
+            r"(?:pub\s+)?(?:async\s+)?fn\s+\w+\s*\([^)]*\)[^{;]*\{",
+            code):
+        depth, i = 1, m.end()
+        while i < len(code) and depth:
+            depth += {"{": 1, "}": -1}.get(code[i], 0)
+            if code[i] != "\n":
+                out[i] = " "
+            i += 1
+    return "".join(out)
+
+
+def _dbg001_rs(ctx, why, fix):
+    """Rust DBG001 on comment-, literal- and test-only-code-stripped code.
+
+    The std dbg! macro prints the expression, source file and line to
+    stderr, so a call left in shipped code writes runtime values
+    (often user-controlled) into the logs. Comments, strings and char
+    literals are blanked first, and #[cfg(test)] module bodies and
+    #[test] function bodies are blanked too, so a commented-out or
+    quoted call and a debugging aid kept in unit tests stay silent.
+    Debug calls in test targets (tests/foo.rs, *_test.rs, *_tests.rs)
+    are silent as well. A macro named by a longer identifier (my_dbg!)
+    or reached through a dot or another path (x.dbg!, foo::dbg!) is
+    not std's dbg! and stays silent.
+    """
+    if _dbg001_rs_test_file(ctx.path):
+        return []
+    code = _rs_mask_strings_and_comments("\n".join(ctx.lines))
+    code = _rs_blank_test_modules(code)
+    code = _rs_blank_test_fns(code)
+    out = []
+    seen_line = 0
+    for m in _RS_DBG_CALL.finditer(code):
+        line = code.count("\n", 0, m.start()) + 1
+        if line == seen_line:
+            continue        # one finding per line
+        seen_line = line
+        out.append(ctx.hit("DBG001", "medium", "Debug mode enabled",
+                           line, why, fix))
+    return out
+
+
 _DBG001_PATS = {
     "js": [re.compile(r"(?i)\bdebug\s*:\s*true\b")],
     "py": [re.compile(r"\bapp\.run\s*\([^)]*debug\s*=\s*True"),
@@ -11186,6 +11637,12 @@ def rule_DBG001(ctx):
             "Set config.consider_all_requests_local = false in "
             "production (env-gated config) and remove binding.pry / "
             "byebug / debugger calls before shipping.")
+    if ctx.lang == "rs":
+        return _dbg001_rs(
+            ctx, why,
+            "Remove dbg! calls before shipping and log through "
+            "tracing/log at an appropriate level when diagnostics "
+            "are needed.")
     pats = _DBG001_PATS
     return regex_rule(
         ctx, "DBG001", "medium", "Debug mode enabled", pats, why,
@@ -11282,6 +11739,19 @@ def rule_ERR001(ctx):
         "go": [r"(?i)(http\.Error|WriteHeader)[^;\n]*err\.Error\(\)"],
         "php": [r"\b(die|echo|print)\s*\(\s*\$e->getMessage\s*\(\s*\)",
                 r"\becho\s+\$e->getMessage\s*\(\s*\)"],
+        # C# (issue #709): ASP.NET Core handlers commonly return the
+        # exception straight to the caller — `return StatusCode(500,
+        # ex.Message)`, minimal-API `Results.Problem(ex.ToString())` /
+        # `Results.BadRequest(ex.Message)` and `Content(ex.StackTrace)`.
+        # The first two patterns cover any `return` carrying the
+        # exception's Message / StackTrace / ToString(); the last two
+        # cover the same response helpers when the result is assigned
+        # instead of returned. A generic message or server-side-only
+        # logging (Console.Error.WriteLine(ex.Message)) stays silent.
+        "cs": [r"\breturn\b[^;\n]*\b(?:ex|e|error|exception|err)\.(?:InnerException\.)?(?:Message|StackTrace)\b",
+               r"\breturn\b[^;\n]*\b(?:ex|e|error|exception|err)\.ToString\s*\(\s*\)",
+               r"\b(?:Results\.(?:Problem|BadRequest|Json|Content)|Problem|StatusCode|Ok|BadRequest|Json|Content|Response\.Write)\s*\([^;\n]*\b(?:ex|e|error|exception|err)\.(?:InnerException\.)?(?:Message|StackTrace)\b",
+               r"\b(?:Results\.(?:Problem|BadRequest|Json|Content)|Problem|StatusCode|Ok|BadRequest|Json|Content|Response\.Write)\s*\([^;\n]*\b(?:ex|e|error|exception|err)\.ToString\s*\(\s*\)"],
     }
     return regex_rule(
         ctx, "ERR001", "medium", "Exception details leaked to client", pats,
@@ -14119,6 +14589,13 @@ _LOG_SINKS = {
         r"\.(LogTrace|LogDebug|LogInformation|LogWarning|LogError"
         r"|LogCritical)\s*\(|"
         r"\bLog\.(Verbose|Debug|Information|Warning|Error|Fatal)\s*\("),
+    # Rust (issue #838): log / tracing level macros plus the std
+    # print macros. The `!` is part of the macro name; bare `info!`
+    # etc. are not matched — a bare macro name is too generic
+    # outside log/tracing.
+    "rs": re.compile(
+        r"\b(?:log|tracing)::(trace|debug|info|warn|error)\s*!|"
+        r"\b(?:println|eprintln|print|eprint)\s*!"),
 }
 _LOG_SENSITIVE = re.compile(
     r"(?i)(?<![\w])(password|passwd|pwd|token|secret|api[_-]?key|"
@@ -15748,8 +16225,176 @@ def _tmo_top_level(inner):
     return "".join(out)
 
 
+# Node http/https server shapes (issue #857). Node's server.timeout
+# defaults to 0 (no socket timeout), so a plain createServer(...).listen(...)
+# with no timeout configured is the JS counterpart of Go's http.Server{}
+# without ReadTimeout / ReadHeaderTimeout. The timeout signals are the
+# three Node offers, documented here rather than picked silently:
+# server.timeout (property assignment), server.setTimeout(...) (method
+# call), and headersTimeout / requestTimeout (createServer options or
+# property assignments). keepAliveTimeout alone does NOT count — like
+# Go's IdleTimeout it only bounds idle keep-alive connections, not
+# slow request headers.
+_TMO_JS_REQUIRE = re.compile(
+    r"(?:const|let|var)\s+(\w+)\s*=\s*require\s*\(\s*['\"]"
+    r"(?:node:)?https?['\"]\s*\)")
+_TMO_JS_REQUIRE_DESTRUCT = re.compile(
+    r"(?:const|let|var)\s*\{\s*([^}]*)\}\s*=\s*require\s*\(\s*['\"]"
+    r"(?:node:)?https?['\"]\s*\)")
+_TMO_JS_IMPORT_DEFAULT = re.compile(
+    r"import\s+(\w+)\s+from\s*['\"](?:node:)?https?['\"]")
+_TMO_JS_IMPORT_NAMESPACE = re.compile(
+    r"import\s*\*\s*as\s+(\w+)\s+from\s*['\"](?:node:)?https?['\"]")
+_TMO_JS_IMPORT_NAMED = re.compile(
+    r"import\s*\{\s*([^}]*)\}\s*from\s*['\"](?:node:)?https?['\"]")
+
+
+def _tmo001_js(ctx):
+    """Node http.Server started with no timeout (Slowloris).
+
+    One finding per file, at the first .listen(...) on a server the
+    file created with no timeout signal anywhere in the file — the
+    file-level absence check the issue prescribes, mirroring the Go
+    branch. A server with any timeout set stays silent, as does a
+    server that is created but never started, and any other
+    framework's .listen(...) (Express app.listen, ...).
+    """
+    raw = "\n".join(ctx.lines)
+    # Blank multi-line /* */ comments and backtick template literals
+    # first (shared with the Go branch): the per-line // strip and
+    # string blanking below cannot see across lines, so a
+    # createServer named only inside one would otherwise
+    # false-positive. Template-literal ${...} interpolation is
+    # blanked too — a server created inside one is not a realistic
+    # shape, and the loss is a false negative, never a false
+    # positive.
+    blanked = _go_blank_multiline(raw)
+    stripped = [_strip_line_comment(line, ("//",), "js")
+                for line in blanked.split("\n")]
+    code = [_strip_strings(line) for line in stripped]
+    text = "\n".join(code)
+    # The http/https module may be bound to any name (const h =
+    # require('http'), import srv from 'node:https', ...): the
+    # qualifier for createServer follows the binding, as with the Go
+    # branch's aliased net/http import. A bare http/https qualifier
+    # counts too. Bindings are read off the comment-stripped lines
+    # with strings intact — string blanking above erases the module
+    # name inside require('http') — and a match starting inside a
+    # string is not a binding.
+    quals = {"http", "https"}
+    creators = set()
+    for line in stripped:
+        for pat in (_TMO_JS_REQUIRE, _TMO_JS_IMPORT_DEFAULT,
+                    _TMO_JS_IMPORT_NAMESPACE):
+            for m in pat.finditer(line):
+                if not _in_string(line, m.start(), "js"):
+                    quals.add(m.group(1))
+        for pat in (_TMO_JS_REQUIRE_DESTRUCT, _TMO_JS_IMPORT_NAMED):
+            for m in pat.finditer(line):
+                if _in_string(line, m.start(), "js"):
+                    continue
+                # A destructured createServer (const { createServer }
+                # = require('http'), import { createServer } from
+                # 'http') creates servers under its own name, or
+                # under an alias (createServer: makeServer).
+                for part in m.group(1).split(","):
+                    part = part.strip()
+                    cm = re.match(r"createServer\s*(?::\s*(\w+))?$",
+                                  part)
+                    if cm:
+                        creators.add(cm.group(1) or "createServer")
+    q = "(?:" + "|".join(re.escape(x) for x in sorted(quals)) + ")"
+    create_alts = [
+        q + r"\s*\.\s*createServer\s*\(",
+        r"new\s+" + q + r"\s*\.\s*Server\s*\(",
+    ]
+    if creators:
+        create_alts.append(
+            r"(?<![\w$.])(?:" + "|".join(
+                re.escape(c) for c in sorted(creators)) + r")\s*\(")
+    create_pat = re.compile("|".join(create_alts))
+    # Server variables: bound from a createServer / new Server call.
+    server_vars = set()
+    var_pat = re.compile(
+        r"(?:(?:const|let|var)\s+)?(\w+)\s*=\s*(?:" +
+        "|".join(create_alts) + r")")
+    for m in var_pat.finditer(text):
+        server_vars.add(m.group(1))
+    # Timeout signals, anywhere in the file (the issue's file-level
+    # absence check): server.timeout = <non-zero>, server.setTimeout(
+    # <non-zero>[, ...]), and headersTimeout / requestTimeout as a
+    # property assignment or a createServer option. A zero value
+    # means no timeout at all and does not silence the rule.
+    configured = False
+    for m in re.finditer(r"\.\s*timeout\s*=\s*(?!=)([^\n;,)]+)", text):
+        if _tmo_value_counts(m.group(1)):
+            configured = True
+            break
+    if not configured:
+        for m in re.finditer(r"\.\s*setTimeout\s*\(\s*([^,)]*)", text):
+            if _tmo_value_counts(m.group(1)):
+                configured = True
+                break
+    if not configured:
+        for m in re.finditer(
+                r"(?:\.\s*)?(?:headersTimeout|requestTimeout)\s*(?:=|:)"
+                r"\s*(?!=)([^\n;,}]+)", text):
+            if _tmo_value_counts(m.group(1)):
+                configured = True
+                break
+    if configured:
+        return []
+    # One finding per file, at the first bare start call: a .listen(...)
+    # on a known server variable, or a chained
+    # createServer(...).listen(...) — the matching close paren of the
+    # creation call is followed by .listen, even across lines.
+    target = None
+    for m in re.finditer(r"(\w+)\s*\.\s*listen\s*\(", text):
+        if m.group(1) in server_vars:
+            target = text.count("\n", 0, m.start()) + 1
+            break
+    if target is None:
+        for m in create_pat.finditer(text):
+            depth = 0
+            j = m.end() - 1  # the creation call's opening paren
+            end = None
+            while j < len(text):
+                ch = text[j]
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        end = j
+                        break
+                j += 1
+            if end is None:
+                continue
+            lm = re.match(r"\s*\.\s*listen\s*\(", text[end + 1:])
+            if lm:
+                dot = text.index(".", end + 1, end + 1 + lm.end())
+                target = text.count("\n", 0, dot) + 1
+                break
+    if target is None:
+        return []
+    return [ctx.hit(
+        "TMO001", "medium",
+        "Node http.Server with no timeout (Slowloris)", target,
+        "http.createServer(...) with no timeout leaves server.timeout "
+        "at its 0 default, so a client that dribbles request headers "
+        "holds a connection forever (Slowloris): a handful of slow "
+        "clients exhausts the server. (Heuristic.)",
+        "Set a timeout on the server, e.g. server.timeout = 5000, "
+        "server.setTimeout(5000), or headersTimeout / requestTimeout "
+        "in the createServer options, sized to the slowest legitimate "
+        "request.")]
+
+
 def rule_TMO001(ctx):
-    """Go HTTP server started with no timeouts (Slowloris)."""
+    """HTTP server started with no timeouts (Slowloris) — Go
+    http.ListenAndServe / http.Server, and Node http.Server."""
+    if ctx.lang == "js":
+        return _tmo001_js(ctx)
     raw = "\n".join(ctx.lines)
     # Blank multi-line /* */ comments and backtick raw strings first:
     # the per-line // strip and string blanking below cannot see
@@ -15935,6 +16580,19 @@ _SSTI_SINKS = {
     "php": [r"->\s*createTemplate", r"Blade::render"],
 }
 
+# C# template engines (issue #705): (sink pattern, index of the
+# template argument). RazorLight takes the template as its 2nd
+# argument (key, template, model); Scriban and RazorEngine take it
+# first. CompileRenderAsync's key selects a pre-registered template,
+# so a dynamic key is the template argument there.
+_SSTI_CS_SINKS = [
+    (r"CompileRenderStringAsync", 1),
+    (r"CompileRenderAsync", 0),
+    (r"Template\.Parse", 0),
+    (r"RunCompile", 0),
+    (r"Razor\.Parse", 0),
+]
+
 _SSTI_WHY = ("Template engines execute the expressions inside the "
              "template string itself. When user input becomes the "
              "template — instead of data passed to a fixed one — "
@@ -16066,6 +16724,44 @@ def rule_SSTI001(ctx):
                         "Server-side template injection (input used as "
                         "template)", i, _SSTI_WHY, _SSTI_FIX))
                     break
+        return out
+    elif ctx.lang == "cs":
+        text = "\n".join(ctx.lines)
+        if ("CompileRenderStringAsync" not in text
+                and "CompileRenderAsync" not in text
+                and "Template.Parse" not in text
+                and "RunCompile" not in text
+                and "Razor.Parse" not in text):
+            return out
+        cs_code = [_code_line(l, "cs") for l in ctx.lines]
+        for i, code in enumerate(cs_code, 1):
+            template_arg = None
+            for pat, idx in _SSTI_CS_SINKS:
+                args = call_args(code, pat, lang="cs")
+                if args is None:
+                    continue
+                parts = _split_top_level_args(args)
+                if len(parts) > idx:
+                    template_arg = parts[idx].strip()
+                break
+            if template_arg is None:
+                continue
+            # Same literal-vs-dynamic logic as the other branches: a
+            # fixed template string stays silent; a tainted,
+            # concatenated or $""-interpolated template fires.
+            if is_string_literal(template_arg):
+                continue
+            taint_var, taint_src = ctx.flow(template_arg, i)
+            if not (taint_var or taint_src
+                    or _cs_interp_present(template_arg)
+                    or re.search(r"\+\s*['\"]|['\"]\s*\+|\$\{|%\s*\(|\.\s*\$",
+                                template_arg)
+                    or re.match(r"f['\"]", template_arg)):
+                continue
+            out.append(ctx.hit(
+                "SSTI001", "high",
+                "Server-side template injection (input used as "
+                "template)", i, _SSTI_WHY, _SSTI_FIX))
         return out
     else:
         sinks = _SSTI_SINKS[ctx.lang]
@@ -16247,23 +16943,116 @@ _SES001_FIX = ("Never accept a client-supplied session ID: enable "
 
 _SES001_SINK = re.compile(r"(?<![\w$>:])session_id\s*\(")
 
+# SES001, Python half (issue #927). Django's auth.login() rotates the
+# session key, but a hand-rolled login that writes the identity into
+# request.session[...] after authenticate() keeps the pre-login session ID
+# valid — the same fixation hole the PHP branch reports (CWE-384).
+_SES001_PY_AUTHENTICATE = re.compile(r"\bauthenticate\s*\(")
+_SES001_PY_SESSION_WRITE = re.compile(
+    r"(?<![\w$])session\s*\[[^\]\n]+\]\s*=(?!=)")
+_SES001_PY_ROTATE = re.compile(
+    r"(?<![\w$])session\s*\.\s*(?:cycle_key|flush)\s*\(")
+_SES001_PY_LOGIN = re.compile(r"\blogin\s*\(\s*request\b")
+
+_SES001_PY_WHY = ("django.contrib.auth.login() rotates the session key, "
+                  "but a hand-rolled login that stores the identity in "
+                  "request.session[...] without calling cycle_key() (or "
+                  "flush()) first keeps the pre-login session ID valid. An "
+                  "attacker who plants a session ID and then gets the victim "
+                  "to log in owns the authenticated session (CWE-384).")
+_SES001_PY_FIX = ("Call django.contrib.auth.login(request, user), or call "
+                  "request.session.cycle_key() before writing the identity, "
+                  "so the session key changes at login.")
+
+
+def _ses001_py(ctx):
+    """Line numbers (1-based) of Python logins that never rotate the key.
+
+    Fires on the request.session[...] identity write when the enclosing
+    function calls authenticate() and never calls cycle_key(), flush() or
+    auth.login(request, ...). Any of those anywhere in the function makes
+    the shape safe, so a login that rotates the key before or after the
+    write stays silent, as does a commented-out write. An authenticate()
+    call outside a def is not a login view and is skipped.
+
+    The ctx.hit() call lives in rule_SES001 so the rule metadata reader
+    sees both variants; this helper only finds the lines.
+    """
+    # Most files never call authenticate(); the span scan is only worth it
+    # when one does.
+    has_authenticate = False
+    for line in ctx.lines:
+        cut = _py_comment_at(line)
+        if _SES001_PY_AUTHENTICATE.search(
+                line if cut is None else line[:cut]):
+            has_authenticate = True
+            break
+    if not has_authenticate:
+        return []
+    spans = _function_spans(ctx.lines, "py")
+    if not spans:
+        return []
+    lines = []
+    seen = set()
+    for idx, raw in enumerate(ctx.lines):
+        cut = _py_comment_at(raw)
+        if cut is not None:
+            raw = raw[:cut]
+        if not _SES001_PY_AUTHENTICATE.search(raw):
+            continue
+        # Innermost enclosing def: a nested helper is judged by its own body.
+        span = None
+        for _name, start, end, _params in spans:
+            if start <= idx <= end and (
+                    span is None or end - start < span[1] - span[0]):
+                span = (start, end)
+        if span is None:
+            continue
+        start, end = span
+        rotated = False
+        write_at = None
+        for j in range(start, end + 1):
+            code = ctx.lines[j]
+            cut = _py_comment_at(code)
+            if cut is not None:
+                code = code[:cut]
+            if not code.strip():
+                continue
+            if (_SES001_PY_ROTATE.search(code)
+                    or _SES001_PY_LOGIN.search(code)):
+                rotated = True
+            elif (write_at is None and j > idx
+                    and _SES001_PY_SESSION_WRITE.search(code)):
+                write_at = j
+        if rotated or write_at is None or write_at in seen:
+            continue
+        seen.add(write_at)
+        lines.append(write_at + 1)
+    return lines
+
 
 def rule_SES001(ctx):
-    """PHP session fixation: session_id() with user-controlled input.
-
-    Flags session_id(<tainted>) — a superglobal, or a variable assigned
-    from one, passed as the session ID — at medium (CWE-384). A literal
-    argument, a bare session_id() getter call, and session_regenerate_id()
-    stay silent, as does a variable of unknown origin with no taint
-    visible in this file (a v1 precision choice: it may be
-    server-generated, so it is not flagged without evidence).
-    Method/static calls ($obj->session_id(), Foo::session_id()) and
-    variable-function calls ($session_id(...)) are not the global
-    function and stay silent, as are sinks named only in a comment or
-    a string.
-    """
+    """PHP session fixation: session_id() with user-controlled input;
+    Python: a manual Django login (authenticate() then request.session[...])
+    that never rotates the session key."""
+    if ctx.lang == "py":
+        return [ctx.hit(
+            "SES001", "medium",
+            "Manual session login without session-key rotation (Python)",
+            lineno, _SES001_PY_WHY, _SES001_PY_FIX)
+            for lineno in _ses001_py(ctx)]
     if ctx.lang != "php":
         return []
+    # PHP half: session_id(<tainted>) — a superglobal, or a variable assigned
+    # from one, passed as the session ID — fires at medium (CWE-384). A
+    # literal argument, a bare session_id() getter call, and
+    # session_regenerate_id() stay silent, as does a variable of unknown
+    # origin with no taint visible in this file (a v1 precision choice: it
+    # may be server-generated, so it is not flagged without evidence).
+    # Method/static calls ($obj->session_id(), Foo::session_id()) and
+    # variable-function calls ($session_id(...)) are not the global
+    # function and stay silent, as are sinks named only in a comment or
+    # a string.
     out = []
     for i, line in enumerate(ctx.lines, 1):
         # Comment stripping comes first, so a sink named only in a
@@ -16554,6 +17343,9 @@ _CORS_REFLECT = {
     # CorsLayer::permissive() is the same wildcard-origin setup.
     "rs": re.compile(r"(AllowOrigin::mirror\s*\(|allow_origin\s*\(\s*Any\b|"
           r"AllowOrigin::any\s*\(|CorsLayer::permissive\s*\()"),
+    # ASP.NET Core: SetIsOriginAllowed(_ => true) / SetIsOriginAllowed(origin => true)
+    # reflects any Origin.
+    "cs": re.compile(r"\.SetIsOriginAllowed\s*\(\s*(?:_|\w+)\s*=>\s*true\s*\)"),
 }
 
 _CORS_CRED = {
@@ -16565,6 +17357,7 @@ _CORS_CRED = {
     "rb": re.compile(r"(?i)(Access-Control-Allow-Credentials['\"]?\s*\]?\s*=\s*"
           r"['\"]true['\"]|credentials\s*:\s*true)"),
     "rs": re.compile(r"\.allow_credentials\s*\(\s*true\s*\)"),
+    "cs": re.compile(r"\.AllowCredentials\s*\(\s*\)"),
 }
 
 _CORS_WILD = {
@@ -16579,6 +17372,7 @@ _CORS_WILD = {
           r"origins\s+['\"]\*['\"])"),
     "rs": re.compile(r"(CorsLayer::permissive\s*\(|allow_origin\s*\(\s*Any\b|"
           r"AllowOrigin::any\s*\()"),
+    "cs": re.compile(r"\.AllowAnyOrigin\s*\(\s*\)"),
 }
 
 _CORS002_WHY = ("Reflecting any Origin — or combining credentials with "
@@ -18562,6 +19356,13 @@ _SEC007_SINKS = {
            r"HTTParty\.(get|post|put|delete|patch|head)",
            r"RestClient\.(get|post|put|delete|patch)",
            r"Faraday\.(get|post|put|delete|patch)"],
+    # C# HttpClient methods take the URL as the first argument, except
+    # SendAsync (its argument is an HttpRequestMessage — the variable
+    # resolution in _sec007_url_expr reads the URL off the message
+    # construction) and `new HttpRequestMessage(...)` itself, whose URL
+    # is the second argument (handled in rule_SEC007).
+    "cs": [r"\.(GetAsync|PostAsync|SendAsync|GetStringAsync)\s*\(",
+           r"new\s+HttpRequestMessage\s*\("],
 }
 
 
@@ -18638,8 +19439,15 @@ def rule_SEC007(ctx):
             parts = _split_top_level_args(args)
             if not parts:
                 continue
+            url_arg = parts[0]
+            if "HttpRequestMessage" in m.group(0):
+                # `new HttpRequestMessage(method, url)`: the URL is the
+                # second argument, not the first (issue #779).
+                if len(parts) < 2:
+                    continue
+                url_arg = parts[1]
             url_expr = _sec007_url_expr(
-                code_lines, i, prefix, parts[0])
+                code_lines, i, prefix, url_arg)
             if url_expr is None:
                 continue
             pm = _SEC007_PARAM.search(url_expr)
@@ -18776,8 +19584,142 @@ _SSH001_PATS = {
 }
 
 
+def _ssh001_cs_braced(text, open_idx):
+    """Text from the '{' at `open_idx` through its matching '}'.
+
+    Braces are counted naively (the DBG001 C# helper does the same);
+    a pathological handler cannot run away because the text is capped
+    at 4000 characters. Returns None when the braces never balance.
+    """
+    depth = 0
+    for k in range(open_idx, min(len(text), open_idx + 4000)):
+        ch = text[k]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_idx:k + 1]
+    return None
+
+
+def _ssh001_cs_verifies_fingerprint(body):
+    """True if the handler body compares e.FingerPrint against a pinned
+    key before trusting: a line that mentions FingerPrint together with
+    a comparison (==, !=, SequenceEqual, Equals). A handler that merely
+    logs the fingerprint and then sets CanTrust = true is not a
+    verification — the comparison must be on the same line."""
+    for line in body.split("\n"):
+        if "FingerPrint" in line and re.search(
+                r"==|!=|\.SequenceEqual\s*\(|\.Equals\s*\(", line):
+            return True
+    return False
+
+
+def _ssh001_cs_handler_body(code, start, handler):
+    """Body text of a HostKeyReceived handler subscribed on code[start - 1]
+    (1-based `start`), or None when the handler form is not recognised.
+
+    `handler` is the text after `+=` on the subscribe line; when it is
+    empty the handler starts on the next line. Lambda handlers: a braced
+    body is brace-balanced across lines; an expression body runs to the
+    terminating ';'. `delegate` blocks are handled like braced lambdas.
+    Named-method handlers (`+= Name;` or `+= new
+    EventHandler<HostKeyEventArgs>(Name);`): the method definition is
+    found by name and its braced body is returned.
+    """
+    text = handler.strip()
+    if not text:
+        if start >= len(code):
+            return None
+        text = code[start].strip()
+        rest = "\n".join(code[start:])
+    else:
+        rest = "\n".join(code[start - 1:])
+        rest = rest[rest.find("+=") + 2:]
+    if not text:
+        return None
+    if text.startswith("delegate"):
+        brace = rest.find("{", rest.find("delegate"))
+        if brace < 0:
+            return None
+        return _ssh001_cs_braced(rest, brace)
+    if text.startswith("(") or re.match(r"[A-Za-z_]\w*\s*=>", text):
+        arrow = rest.find("=>")
+        if arrow < 0:
+            return None
+        after = rest[arrow + 2:]
+        # Braced body if a '{' opens before the first ';' at depth 0;
+        # otherwise an expression body ending at that ';'.
+        depth = 0
+        for k, ch in enumerate(after):
+            if ch in "([{":
+                if ch == "{" and depth == 0:
+                    return _ssh001_cs_braced(after, k)
+                depth += 1
+            elif ch in ")]}":
+                depth = max(0, depth - 1)
+            elif ch == ";" and depth == 0:
+                return after[:k]
+        return after
+    m = re.search(r"new\s+\w+(?:<[^>]*>)?\s*\(\s*([A-Za-z_]\w*)\s*\)",
+                  text)
+    if not m:
+        m = re.match(r"([A-Za-z_]\w*)\s*;", text)
+    if not m:
+        return None
+    name = m.group(1)
+    joined = "\n".join(code)
+    dm = re.search(r"\b" + re.escape(name) + r"\s*\(", joined)
+    if not dm:
+        return None
+    brace = joined.find("{", dm.end())
+    if brace < 0:
+        return None
+    semi = joined.find(";", dm.end())
+    if semi >= 0 and semi < brace:
+        return None  # a call site, not a method definition
+    return _ssh001_cs_braced(joined, brace)
+
+
 def rule_SSH001(ctx):
     """SSH host-key verification disabled."""
+    if ctx.lang == "cs":
+        # C# (issue #711): SSH.NET (Renci.SshNet) verifies host keys
+        # through the HostKeyReceived event, and the documented "just
+        # trust it" shortcut sets e.CanTrust = true unconditionally.
+        # Flag a HostKeyReceived handler whose body sets CanTrust =
+        # true without first comparing e.FingerPrint against a pinned
+        # key. A handler that compares the fingerprint before setting
+        # CanTrust stays silent, as does a handler that sets CanTrust
+        # from the comparison itself (no literal `true`). The finding
+        # lands on the HostKeyReceived += line.
+        out = []
+        code = [_code_line(line, "cs") for line in ctx.lines]
+        if not any("HostKeyReceived" in line for line in code):
+            return out
+        for i, line in enumerate(code, 1):
+            m = re.search(r"\bHostKeyReceived\s*\+=\s*(.*)", line)
+            if not m or _in_string(line, m.start(), "cs"):
+                continue
+            body = _ssh001_cs_handler_body(code, i, m.group(1))
+            if body is None:
+                continue
+            if not re.search(r"\bCanTrust\s*=\s*true\b", body):
+                continue
+            if _ssh001_cs_verifies_fingerprint(body):
+                continue
+            out.append(ctx.hit(
+                "SSH001", "high",
+                "SSH.NET HostKeyReceived handler trusts any host key",
+                i,
+                "Setting e.CanTrust = true unconditionally in a "
+                "HostKeyReceived handler accepts any host key, so a "
+                "man-in-the-middle can impersonate the server and "
+                "harvest credentials or session content.",
+                "Compare e.FingerPrint against a pinned known-host key "
+                "and set CanTrust only when it matches."))
+        return out
     if ctx.lang == "rs":
         # Rust (issue #784): the ssh2 crate performs no host-key
         # verification by default — Session::handshake succeeds
@@ -18835,7 +19777,9 @@ def rule_SSH001(ctx):
         "SSH, so this needs its own check.",
         "Pin the server's host key: use RejectPolicy with a known_hosts "
         "file (paramiko), a real HostKeyCallback (Go), or strict host "
-        "key checking with a provisioned known_hosts entry.",
+        "key checking with a provisioned known_hosts entry. In C#, "
+        "compare e.FingerPrint against a pinned key inside the "
+        "HostKeyReceived handler and set CanTrust only on match.",
     )
 
 
@@ -19140,7 +20084,7 @@ def rule_TIMEOUT001(ctx):
 
 
 # DOS001 — unbounded request-body read: Go (issue #368), Python (#916),
-# C# (issue #920).
+# C# (issue #920), JavaScript (#917).
 #
 # Go receiver shapes mirror the Go taint-source table above
 # (io.ReadAll(r.Body) is already a source); the guard spellings are
@@ -19321,13 +20265,158 @@ def _dos001_python(ctx):
     return out
 
 
+# The JavaScript shapes are a hand-rolled body accumulator
+# (req.on('data', chunk => body += chunk) / chunks.push(chunk)) with
+# no byte-length guard in the handler, and a body-parser middleware
+# whose limit is explicitly unbounded (express.json({limit:
+# Infinity})). A bare express.json() keeps body-parser's 100kb
+# default, so it stays silent, as does a finite limit: option and an
+# accumulator guarded by a length check that destroys/aborts the
+# request. Commented-out code is blanked by _js_code_lines first and
+# sink-shaped text inside a string literal stays silent.
+_DOS001_JS_ON_DATA = re.compile(
+    r"\b(?P<recv>[\w$]*(?:req|request))\s*\.\s*on\s*\(\s*"
+    r"(?P<q>['\"])data(?P=q)\s*,")
+_DOS001_JS_LIMIT_INF = re.compile(
+    r"\b(?P<mw>express|bodyParser)\s*\.\s*"
+    r"(?P<kind>json|urlencoded|raw|text)\s*\(\s*\{[^}]*?"
+    r"\blimit\s*:\s*(?:Number\s*\.\s*)?POSITIVE_INFINITY\b"
+    r"|\b(?P<mw2>express|bodyParser)\s*\.\s*"
+    r"(?P<kind2>json|urlencoded|raw|text)\s*\(\s*\{[^}]*?"
+    r"\blimit\s*:\s*Infinity\b")
+_DOS001_JS_GUARD_LEN = re.compile(
+    r"(?:\.\s*length|byteLength\s*\([^)]*\))\s*(?:>=?|<=?)"
+    r"|(?:>=?|<=?)\s*[\w$.]*\.\s*length\b")
+_DOS001_JS_GUARD_ACT = re.compile(
+    r"\b(?:destroy|abort)\s*\("
+    r"|\b(?:res|response)\s*\.\s*(?:end|writeHead|status|sendStatus)"
+    r"\s*\(")
+
+
+def _dos001_js_handler(text, start):
+    """(chunk_param, handler_body) for the callback after start.
+
+    start is just past the comma in req.on('data', ...). The callback
+    may be an arrow function or a function expression, with a braced
+    or expression body; a named handler reference returns (None, "")
+    because its body is not here to judge.
+    """
+    rest = text[start:start + 400]
+    m = re.match(
+        r"\s*(?:async\s+)?(?:function\s*[\w$]*\s*)?"
+        r"\(\s*(?P<chunk>[\w$]+)[^)]*\)\s*(?:=>)?\s*",
+        rest)
+    if not m:
+        m = re.match(r"\s*(?P<chunk>[\w$]+)\s*=>\s*", rest)
+    if not m:
+        return None, ""
+    body_at = start + m.end()
+    if body_at < len(text) and text[body_at] == "{":
+        depth = 0
+        i = body_at
+        while i < len(text):
+            ch = text[i]
+            if ch in "'\"`":
+                # skip a string literal as a unit
+                i += 1
+                while i < len(text) and text[i] != ch:
+                    i += 2 if text[i] == "\\" else 1
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return m.group("chunk"), text[body_at:i + 1]
+            i += 1
+        return m.group("chunk"), text[body_at:]
+    # Expression body: up to the closing paren of the .on( call.
+    depth = 1
+    i = body_at
+    while i < len(text):
+        ch = text[i]
+        if ch in "'\"`":
+            i += 1
+            while i < len(text) and text[i] != ch:
+                i += 2 if text[i] == "\\" else 1
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return m.group("chunk"), text[body_at:i]
+        i += 1
+    return m.group("chunk"), text[body_at:]
+
+
+def _dos001_javascript(ctx):
+    """Unbounded JS request-body accumulation / infinite limit."""
+    code_lines = _js_code_lines(ctx.lines)
+    text = "\n".join(code_lines)
+    out = []
+    fix = ("Cap the body: check the accumulated byte length in the "
+           "data handler and req.destroy() past a limit sized to the "
+           "largest legitimate request, or use express.json() with "
+           "a finite limit: option.")
+    for m in _DOS001_JS_ON_DATA.finditer(text):
+        lineno = text.count("\n", 0, m.start()) + 1
+        line = code_lines[lineno - 1]
+        col = m.start() - (text.rfind("\n", 0, m.start()) + 1)
+        if _in_string(line, col, "js"):
+            continue  # sink-shaped text inside a string literal
+        chunk, body = _dos001_js_handler(text, m.end())
+        if chunk is None:
+            continue  # named handler: body not here to judge
+        blanked = _blank_strings_keep_interp(body, "js")
+        accumulates = re.search(
+            r"[\w$]+\s*\+=\s*[^;]*\b" + re.escape(chunk) + r"\b"
+            r"|[\w$]+\s*=\s*[\w$]+\s*\+\s*[^;]*\b"
+            + re.escape(chunk) + r"\b"
+            r"|[\w$]+\s*\.\s*push\s*\(\s*" + re.escape(chunk)
+            + r"\b",
+            blanked)
+        if not accumulates:
+            continue  # streamed onward, not buffered whole
+        if (_DOS001_JS_GUARD_LEN.search(blanked)
+                and _DOS001_JS_GUARD_ACT.search(blanked)):
+            continue  # length check destroys/aborts the request
+        out.append(ctx.hit(
+            "DOS001", "medium",
+            "unbounded request-body read (%s.on('data') accumulation, "
+            "no length check)" % m.group("recv"), lineno,
+            "The 'data' handler accumulates every chunk into memory "
+            "with no byte-length check — one oversized request can "
+            "exhaust server memory (CWE-400, uncontrolled resource "
+            "consumption).",
+            fix))
+    for m in _DOS001_JS_LIMIT_INF.finditer(text):
+        lineno = text.count("\n", 0, m.start()) + 1
+        line = code_lines[lineno - 1]
+        col = m.start() - (text.rfind("\n", 0, m.start()) + 1)
+        if _in_string(line, col, "js"):
+            continue
+        mw = m.group("mw") or m.group("mw2")
+        kind = m.group("kind") or m.group("kind2")
+        out.append(ctx.hit(
+            "DOS001", "medium",
+            "unbounded request-body read (%s.%s() with limit: "
+            "Infinity)" % (mw, kind), lineno,
+            "%s.%s() is configured with limit: Infinity, so the "
+            "whole request body is buffered in memory with no size "
+            "cap — one oversized request can exhaust server memory "
+            "(CWE-400, uncontrolled resource consumption)."
+            % (mw, kind),
+            fix))
+    return out
+
+
 def rule_DOS001(ctx):
-    """Unbounded request-body read: Go io.ReadAll, Flask body,
-    C# Request.Body copy / StreamReader read-to-end."""
+    """Unbounded request-body read: Go, Flask, C# and JS bodies."""
     if ctx.lang == "cs":
         return _dos001_csharp(ctx)
     if ctx.lang == "py":
         return _dos001_python(ctx)
+    if ctx.lang == "js":
+        return _dos001_javascript(ctx)
     out = []
     if ctx.lang != "go":
         return out
@@ -19409,6 +20498,360 @@ def rule_PLG001(ctx):
             "resolve the requested name against a hardcoded list and "
             "reject anything else.",
             taint=_taint_note(taint_var, taint_src, "plugin.Open")))
+    return out
+
+
+_RS_LIB002_GATE_RE = re.compile(r"\blibloading\b")
+_RS_LIB002_ALIAS_RE = re.compile(
+    r"\buse\s+libloading\s*::\s*(?:os\s*::\s*(?:unix|windows)\s*::\s*)?"
+    r"Library\s+as\s+([A-Za-z_]\w*)")
+
+
+def rule_LIB002(ctx):
+    """Rust libloading::Library::new on a user-controlled path (#859).
+
+    Library::new() loads a shared object and runs its initializers
+    immediately, so a library path that comes from the caller, the
+    request, or a string built from one is arbitrary native code
+    execution — the Rust counterpart of Go plugin.Open (PLG001) and
+    Python ctypes.CDLL (LIB001). A literal path, a name resolved
+    against a fixed plugin directory, or a match-allowlisted name is
+    a normal deployment detail. The file must use libloading first,
+    mirroring the sxd-xpath gate in _xpath_rs, so an unrelated
+    `Library::new` elsewhere never counts.
+    """
+    out = []
+    rs_code = [_code_line(l, "rs") for l in ctx.lines]
+    if not any(_RS_LIB002_GATE_RE.search(l) for l in rs_code):
+        return out
+    sink_pats = [
+        r"(?:\blibloading\s*::\s*)?"
+        r"(?:os\s*::\s*(?:unix|windows)\s*::\s*)?Library\s*::\s*new"]
+    for cl in rs_code:
+        for m in _RS_LIB002_ALIAS_RE.finditer(cl):
+            sink_pats.append(r"\b" + re.escape(m.group(1))
+                             + r"\s*::\s*new")
+
+    # Function parameters by line: a path handed to the function is
+    # caller-controlled, which for a native-code sink is the same
+    # exposure as a tainted value (the issue's snippet loads a
+    # `path: &str` parameter). Extractor patterns (`Path(name): ..`)
+    # name the inner binding.
+    params_at = {}
+    joined = "\n".join(rs_code)
+    for m in re.finditer(r"\bfn\s+[A-Za-z_]\w*\s*(?:<[^()]*>)?\s*\(",
+                         joined):
+        depth = 0
+        end = None
+        for pos in range(m.end() - 1, len(joined)):
+            if joined[pos] == "(":
+                depth += 1
+            elif joined[pos] == ")":
+                depth -= 1
+                if depth == 0:
+                    end = pos
+                    break
+        if end is None:
+            continue
+        lineno = joined.count("\n", 0, m.start()) + 1
+        names = params_at.setdefault(lineno, set())
+        for part in _split_top_level_args(joined[m.end():end]):
+            part = part.strip()
+            if not part or part in ("self", "&self", "mut self",
+                                    "&mut self"):
+                continue
+            inner = re.match(
+                r"(?:[A-Za-z_]\w*\s*\(\s*(?:mut\s+)?([A-Za-z_]\w*)"
+                r"\s*\))\s*:", part)
+            if inner:
+                names.add(inner.group(1))
+                continue
+            named = re.match(r"(?:mut\s+)?([A-Za-z_]\w*)\s*:", part)
+            if named:
+                names.add(named.group(1))
+    for lineno, cl in enumerate(rs_code, 1):
+        for m in re.finditer(r"\|([^|]*)\|", cl):
+            for part in _split_top_level_args(m.group(1)):
+                named = re.match(
+                    r"\s*(?:mut\s+)?([A-Za-z_]\w*)\s*:", part)
+                if named:
+                    params_at.setdefault(lineno, set()).add(
+                        named.group(1))
+
+    def unwrap(text):
+        """Strip & / parens / content-preserving views and wrappers
+        (Path::new(x), PathBuf::from(x), x.as_os_str(), ...) down to
+        the value that chooses the path."""
+        t = text.strip().rstrip(";").strip()
+        for _ in range(8):
+            t = t.lstrip("&").strip()
+            if t.startswith("*"):
+                t = t[1:].strip()
+            while t.startswith("(") and t.endswith(")"):
+                depth = 0
+                wraps = True
+                stripped = _strip_strings(t)
+                for pos, ch in enumerate(stripped):
+                    if ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth -= 1
+                        if depth == 0 and pos < len(stripped) - 1:
+                            wraps = False
+                            break
+                if not wraps or depth != 0:
+                    break
+                t = t[1:-1].strip().lstrip("&").strip()
+            m_wrap = re.match(
+                r"^(?:Path|PathBuf|OsStr|OsString|String)\s*::\s*"
+                r"(?:new|from)\s*\((.*)\)$", t, re.S)
+            if m_wrap:
+                t = m_wrap.group(1).strip()
+                continue
+            m_view = re.match(
+                r"^(.*)\.\s*(?:as_str|as_ref|as_os_str|as_path|clone|"
+                r"to_string|to_owned|to_str)\s*\(\s*\)$", t, re.S)
+            if m_view and _strip_strings(m_view.group(1)).count("(") == \
+                    _strip_strings(m_view.group(1)).count(")"):
+                t = m_view.group(1).strip()
+                continue
+            break
+        return t
+
+    def match_fixed(text, literal_vars):
+        """True for a match whose every arm yields a fixed string —
+        the allowlist shape (`"a" => "/opt/a.so", _ => "/opt/b.so"`)."""
+        if "match" not in text:
+            return False
+        arms = re.findall(r"=>\s*([^,{};]+)", text)
+        return bool(arms) and all(fixed_expr(a, literal_vars)
+                                  for a in arms)
+
+    def format_fixed(text, literal_vars):
+        """True for format!/concat! over fixed parts only."""
+        m = re.match(r"(?:format|concat)!\s*\((.*)\)$", text.strip(),
+                     re.S)
+        if not m:
+            return False
+        parts = _split_top_level_args(m.group(1))
+        return bool(parts) and all(fixed_expr(part, literal_vars)
+                                   for part in parts)
+
+    def fixed_expr(text, literal_vars):
+        """True if text is a fixed path: a literal, a literal-only
+        build, a variable holding one, a match-allowlisted name, or a
+        fixed name resolved against a fixed directory."""
+        if text is None:
+            return False
+        t = unwrap(text)
+        if re.fullmatch(r"[A-Za-z_]\w*", t):
+            return t in literal_vars
+        if re.fullmatch(r"'(?:\\.|[^'\\])'", t):
+            return True
+        if match_fixed(t, literal_vars) or format_fixed(t, literal_vars):
+            return True
+        join_at = -1
+        for jm in re.finditer(r"\.join\s*\(", t):
+            if not _in_string(t, jm.start(), "rs"):
+                join_at = jm.start()
+        if join_at > 0:
+            base, rest = t[:join_at], t[join_at + 6:]
+            rest = rest.lstrip()
+            if rest.startswith("("):
+                rest = rest[1:]
+            if rest.rstrip().endswith(")"):
+                return (fixed_expr(base, literal_vars)
+                        and fixed_expr(rest.rstrip()[:-1], literal_vars))
+        fixed = re.sub(r"\.(?:to_string|to_owned)\s*\(\s*\)", "", t)
+        return ((is_string_literal(t) and is_single_string_literal(t))
+                or _RS_XPATH_RAW_STR_RE.match(t) is not None
+                or _fixed_string_expression(fixed, "rs"))
+
+    def dynamic_expr(text, built, literal_vars):
+        """True if text builds its path at run time: an interpolating
+        format! with a non-fixed argument, a concatenation with a
+        non-fixed part, or a variable built that way."""
+        t = unwrap(text)
+        if re.fullmatch(r"[A-Za-z_]\w*", t):
+            return t in built
+        if "format!" in t:
+            return not format_fixed(t, literal_vars)
+        if re.search(r'"\s*\+\s*|\+\s*"|'
+                     r'\.(?:to_string|to_owned)\s*\(\s*\)\s*\+', t):
+            return not fixed_expr(t, literal_vars)
+        return False
+
+    def state_asof(lineno, sink_start):
+        """(built, literal_vars, param_vars) at the sink.
+
+        Replays parameters, assignments and string mutations in
+        order, mirroring _xpath_rs: a built or caller-supplied value
+        stays flagged through copies and wrappers, a reassignment to
+        a fixed path clears it, and appending a literal changes
+        nothing. The sink line counts only up to the sink.
+        """
+        built = set()
+        literal_vars = set()
+        param_vars = set()
+        upto = rs_code[:lineno - 1] + [rs_code[lineno - 1][:sink_start]]
+        for idx, code in enumerate(upto, 1):
+            param_vars |= params_at.get(idx, set())
+            # Every assignment on the line, in order (several
+            # statements can share a line); each RHS ends at its
+            # top-level semicolon.
+            assigns = []
+            for pat in ASSIGN_PATTERNS["rs"]:
+                pos = 0
+                while True:
+                    m = pat.search(code, pos)
+                    if m is None:
+                        break
+                    if _in_string(code, m.start(), "rs"):
+                        pos = m.start() + 1
+                        continue
+                    rhs = m.group(2)
+                    depth = 0
+                    cut = len(rhs)
+                    for cpos, ch in enumerate(rhs):
+                        if _in_string(rhs, cpos, "rs"):
+                            continue
+                        if ch in "([{":
+                            depth += 1
+                        elif ch in ")]}":
+                            depth -= 1
+                        elif ch == ";" and depth <= 0:
+                            cut = cpos
+                            break
+                    assigns.append((m.start(), m.start(2),
+                                    m.group(1), rhs[:cut]))
+                    # The patterns' RHS is greedy; resume after this
+                    # statement so a second assignment on the same
+                    # line is still seen.
+                    pos = m.start(2) + cut + 1
+            assigns.sort(key=lambda a: a[0])
+            seen_rhs = set()
+            for _start, rhs_start, var, rhs in assigns:
+                if rhs_start in seen_rhs:
+                    continue
+                seen_rhs.add(rhs_start)
+                core = unwrap(rhs)
+                if "match" in rhs:
+                    # Arms may sit on the following lines; gather
+                    # them so a match-allowlist reads as fixed.
+                    block = rhs
+                    for extra in rs_code[idx:idx + 6]:
+                        block += " " + extra
+                        if "};" in extra:
+                            break
+                    if match_fixed(block, literal_vars):
+                        literal_vars.add(var)
+                        built.discard(var)
+                        param_vars.discard(var)
+                        continue
+                if fixed_expr(rhs, literal_vars):
+                    literal_vars.add(var)
+                    built.discard(var)
+                    param_vars.discard(var)
+                elif dynamic_expr(rhs, built, literal_vars) \
+                        or _rs_rhs_built(rhs) \
+                        or any(ctx.flow(rhs, idx)):
+                    # A tainted RHS (env::args joined into a path,
+                    # say) taints the variable it lands in.
+                    built.add(var)
+                    literal_vars.discard(var)
+                    param_vars.discard(var)
+                elif (re.fullmatch(r"[A-Za-z_]\w*", core)
+                        and core in param_vars) or any(
+                            re.search(r"\b" + re.escape(v) + r"\b",
+                                      _strip_strings(rhs))
+                            for v in param_vars):
+                    # Caller-supplied input propagates through
+                    # copies, wrappers and joins alike.
+                    param_vars.add(var)
+                    built.discard(var)
+                    literal_vars.discard(var)
+                else:
+                    built.discard(var)
+                    literal_vars.discard(var)
+                    param_vars.discard(var)
+            for m in re.finditer(
+                    r"\b([A-Za-z_]\w*)\s*\.\s*push(?:_str)?\s*\(",
+                    code):
+                args = call_args(code[m.start():], r"\bpush(?:_str)?",
+                                 lang="rs")
+                if args is not None and not fixed_expr(
+                        _first_arg(args), literal_vars):
+                    built.add(m.group(1))
+                    literal_vars.discard(m.group(1))
+                    param_vars.discard(m.group(1))
+            for m in re.finditer(
+                    r"\b([A-Za-z_]\w*)\s*\+=\s*([^;]+);", code):
+                if not fixed_expr(m.group(2), literal_vars):
+                    built.add(m.group(1))
+                    literal_vars.discard(m.group(1))
+                    param_vars.discard(m.group(1))
+            for m in re.finditer(r"\bwrite(?:ln)?!\s*\(", code):
+                args = call_args(code[m.start():], r"\bwrite(?:ln)?!",
+                                 lang="rs")
+                if args is None:
+                    continue
+                parts = _split_top_level_args(args)
+                if len(parts) < 2:
+                    continue
+                target = parts[0].strip().lstrip("&").strip()
+                target = target.removeprefix("mut ").strip()
+                if re.fullmatch(r"[A-Za-z_]\w*", target) and (
+                        "{" in parts[1]
+                        or not fixed_expr(parts[1], literal_vars)):
+                    built.add(target)
+                    literal_vars.discard(target)
+                    param_vars.discard(target)
+        return built, literal_vars, param_vars
+
+    hit_lines = set()
+    for i, code in enumerate(rs_code, 1):
+        for pat in sink_pats:
+            if i in hit_lines:
+                break
+            sink_starts = [m.start() for m in re.finditer(pat, code)
+                           if not _in_string(code, m.start(), "rs")]
+            if not sink_starts:
+                continue
+            for args in _iter_call_args(ctx.lines, i, pat):
+                expr = _first_arg(args)
+                if expr is None or not expr.strip():
+                    continue
+                built, literal_vars, param_vars = state_asof(
+                    i, sink_starts[0])
+                if fixed_expr(expr, literal_vars):
+                    continue
+                core = unwrap(expr)
+                taint_var, taint_src = ctx.flow(expr, i)
+                param_hit = (
+                    (re.fullmatch(r"[A-Za-z_]\w*", core) is not None
+                     and core in param_vars)
+                    or any(re.search(r"\b" + re.escape(v) + r"\b",
+                                     _strip_strings(expr))
+                           for v in param_vars))
+                if not (taint_var or taint_src or param_hit
+                        or dynamic_expr(expr, built, literal_vars)):
+                    continue
+                out.append(ctx.hit(
+                    "LIB002", "high",
+                    "Native library loaded from a user-controlled "
+                    "path (Rust)", i,
+                    "libloading::Library::new() loads a shared object "
+                    "and runs its initializers immediately with the "
+                    "process's privileges — a library path the user "
+                    "controls is arbitrary native code execution "
+                    "(CWE-829).",
+                    "Load only libraries from a fixed, allowlisted "
+                    "directory: resolve the requested name against a "
+                    "hardcoded list and reject anything else.",
+                    taint=_taint_note(taint_var, taint_src,
+                                      "Library::new")))
+                hit_lines.add(i)
+                break
     return out
 
 
@@ -19877,11 +21320,11 @@ def rule_DOCK005(ctx):
 # commented-out lines never fire (both formats comment with '#').
 # ---------------------------------------------------------------------------
 
-def _iac_lines(ctx):
+def _iac_lines(ctx, include_comments=False):
     """(lineno, line) pairs with blank and comment lines removed."""
     for i, line in enumerate(ctx.lines, 1):
         stripped = line.strip()
-        if stripped and not stripped.startswith("#"):
+        if stripped and (include_comments or not stripped.startswith("#")):
             yield i, line
 
 
@@ -19966,6 +21409,106 @@ def rule_TF004(ctx):
                 "List the specific actions the workload calls "
                 "(e.g. \"s3:GetObject\") and scope Resource to the "
                 "exact ARNs."))
+    return out
+
+
+def _yaml_scalar_text(text, quote=None):
+    """Strip an inline comment without treating quoted # text as a comment."""
+    pos = 0
+    can_quote = True
+    while pos < len(text):
+        char = text[pos]
+        if quote:
+            if quote == '"' and char == "\\":
+                pos += 2
+                continue
+            if char == quote:
+                if quote == "'" and text[pos:pos + 2] == "''":
+                    pos += 2
+                    continue
+                quote = None
+        elif char in "\"'" and can_quote:
+            quote = char
+        elif char == "#" and (pos == 0 or text[pos - 1].isspace()):
+            return text[:pos].strip(), quote
+        if not char.isspace():
+            can_quote = char in "[,"
+        pos += 1
+    return text.strip(), quote
+
+
+def _yaml_block_values(ctx):
+    """Yield block-mapping paths and scalars, excluding YAML text blocks.
+
+    This is a narrow line scanner, not a YAML loader. Flow lists remain
+    scalar text for the calling rule to inspect; aliases are not resolved.
+    """
+    parents = []
+    text_indent = None
+    quote = None
+    flow = None
+    for number, line in _iac_lines(ctx, include_comments=True):
+        if quote is not None:
+            _, quote = _yaml_scalar_text(line, quote)
+            continue
+        indent = len(line) - len(line.lstrip())
+        if text_indent is not None:
+            if indent > text_indent:
+                continue
+            text_indent = None
+        if line.lstrip().startswith("#"):
+            continue
+        if flow is not None:
+            value, _ = _yaml_scalar_text(line)
+            flow[2].append(value)
+            if value.endswith("]"):
+                yield flow[0], flow[1], " ".join(flow[2])
+                flow = None
+            continue
+        match = re.match(r"\s*(?:-\s+)?(?P<key>[\w-]+):\s*(?P<value>.*)$", line)
+        item = re.match(r"\s*-\s+(.+)$", line) if match is None else None
+        # YAML permits a sequence at the same indentation as its key.
+        while parents and (indent < parents[-1][0] or
+                           (indent == parents[-1][0] and item is None)):
+            parents.pop()
+        if match:
+            key = match.group("key")
+            value, quote = _yaml_scalar_text(match.group("value"))
+            path = tuple(key for _, key in parents) + (key,)
+            if quote is not None:
+                continue
+            if re.fullmatch(r"[|>][1-9+-]*", value):
+                text_indent = match.start("key")
+            elif value.startswith("[") and not value.endswith("]"):
+                flow = (number, path, [value])
+            elif value:
+                yield number, path, value
+            else:
+                parents.append((match.start("key"), key))
+        elif item:
+            value, quote = _yaml_scalar_text(item.group(1))
+            if quote is not None:
+                continue
+            if re.fullmatch(r"[|>][1-9+-]*", value):
+                text_indent = indent
+            else:
+                yield number, tuple(key for _, key in parents), value
+        else:
+            parents.clear()
+
+
+def rule_KUB007(ctx):
+    """Kubernetes seccomp profile is Unconfined."""
+    out = []
+    for number, path, value in _yaml_block_values(ctx):
+        if path[-2:] != ("seccompProfile", "type"):
+            continue
+        unsafe = value.strip("\"'") == "Unconfined"
+        if unsafe:
+            out.append(ctx.hit(
+                "KUB007", "high", "Kubernetes seccomp profile is Unconfined", number,
+                "Disabling seccomp removes the syscall filter protecting the host kernel from a compromised container.",
+                "Use seccompProfile type RuntimeDefault, or a restricted Localhost profile."))
     return out
 
 
@@ -20283,7 +21826,7 @@ def rule_EXTRACT001(ctx):
 
 
 # ---------------------------------------------------------------------------
-# Rule registry — 125 rules
+# Rule registry — 126 rules
 
 # ---------------------------------------------------------------------------
 
@@ -20330,7 +21873,7 @@ RULES = [
     ("CRY002", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY002),
     ("CRY006", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY006),
     ("CRY007", ("js", "py", "cs", "php", "go", "rb", "rs"), rule_CRY007),
-    ("CRY003", ("js", "py", "go", "php", "cs"), rule_CRY003),
+    ("CRY003", ("js", "py", "go", "php", "cs", "rs"), rule_CRY003),
     ("CRY004", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY004),
     ("EVAL001", ("js", "py", "go", "php"), rule_EVAL001),
     ("EVAL002", ("js",), rule_EVAL002),
@@ -20340,15 +21883,15 @@ RULES = [
     ("EVAL006", ("py",), rule_EVAL006),
     ("EVAL007", ("rb",), rule_EVAL007),
     ("EVAL008", ("js",), rule_EVAL008),
-    ("LIB001", ("py",), rule_LIB001),
+    ("LIB001", ("py", "php", "js"), rule_LIB001),
     ("EVAL009", ("php",), rule_EVAL009),
     ("SSRF001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_SSRF001),
     ("AUTH001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_AUTH001),
     ("CORS001", ("js", "py", "go", "php", "rs"), rule_CORS001),
     ("JWT001", ("js", "py", "php", "go", "rs", "cs"), rule_JWT001),
     ("TLS001", ("js", "py", "php", "rb", "rs"), rule_TLS001),
-    ("DBG001", ("js", "py", "go", "php", "rb", "cs"), rule_DBG001),
-    ("ERR001", ("js", "py", "go", "php", "rb"), rule_ERR001),
+    ("DBG001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_DBG001),
+    ("ERR001", ("js", "py", "go", "php", "rb", "cs"), rule_ERR001),
     ("PROTO001", ("js",), rule_PROTO001),
     ("DESER001", ("js", "py", "php", "cs"), rule_DESER001),
     ("NOSQL001", ("js", "py", "php", "go", "cs", "rs"), rule_NOSQL001),
@@ -20363,19 +21906,19 @@ RULES = [
     ("JWT002", ("js", "py", "php", "go", "rb", "rs", "cs"), rule_JWT002),
     ("TLS002", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_TLS002),
     ("CRY005", ("js", "py", "php", "go", "cs", "rs"), rule_CRY005),
-    ("LOG001", ("js", "py", "go", "php", "rb", "cs"), rule_LOG001),
+    ("LOG001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_LOG001),
     ("LOG002", ("js", "py", "go", "php", "rb", "cs"), rule_LOG002),
     ("LDAP001", ("js", "py", "php", "rb", "cs", "rs"), rule_LDAP001),
     ("HDR001", ("js", "py", "go", "php", "cs", "rs"), rule_HDR001),
     ("HDR002", ("js", "py", "go", "php", "rb"), rule_HDR002),
-    ("SSTI001", ("js", "py", "go", "php", "rb", "rs"), rule_SSTI001),
+    ("SSTI001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_SSTI001),
     ("COOKIE001", ("js", "py", "php", "rb", "rs"), rule_COOKIE001),
     ("RAND004", ("php",), rule_RAND004),
     ("RAND005", ("rb",), rule_RAND005),
     ("TLS003", ("js", "py", "php", "rb", "rs"), rule_TLS003),
     ("TLS004", ("go",), rule_TLS004),
     ("TLS005", ("cs",), rule_TLS005),
-    ("CORS002", ("js", "py", "go", "php", "rb", "rs"), rule_CORS002),
+    ("CORS002", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_CORS002),
     ("CRLF001", ("js", "py", "php", "rb", "cs", "rs"), rule_CRLF001),
     ("CRLF002", ("php",), rule_CRLF002),
     ("CMP001", ("js", "py", "go", "php", "rb", "cs"), rule_CMP001),
@@ -20390,13 +21933,14 @@ RULES = [
     ("DISP001", ("rb", "php", "py", "go", "cs"), rule_DISP001),
     ("SEC006", ("js", "py", "go", "php", "rb", "cs", "rs",
                 "tf", "yaml", "docker"), rule_SEC006),
-    ("SEC007", ("py", "js", "rb"), rule_SEC007),
+    ("SEC007", ("py", "js", "rb", "cs"), rule_SEC007),
     ("PERM001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_PERM001),
     ("BIND001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_BIND001),
-    ("SSH001", ("js", "py", "go", "php", "rb", "rs"), rule_SSH001),
+    ("SSH001", ("js", "py", "go", "php", "rb", "rs", "cs"), rule_SSH001),
     ("TIMEOUT001", ("py", "rb", "js", "rs", "cs"), rule_TIMEOUT001),
-    ("DOS001", ("go", "py", "cs"), rule_DOS001),
+    ("DOS001", ("go", "py", "cs", "js"), rule_DOS001),
     ("PLG001", ("go",), rule_PLG001),
+    ("LIB002", ("rs",), rule_LIB002),
     ("EXC001", ("py", "js", "php", "go", "cs"), rule_EXC001),
     ("ASSERT001", ("py", "php", "cs"), rule_ASSERT001),
     ("CLEAR001", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CLEAR001),
@@ -20405,7 +21949,7 @@ RULES = [
     ("DOCK003", ("docker",), rule_DOCK003),
     ("DOCK004", ("docker",), rule_DOCK004),
     ("DOCK005", ("docker",), rule_DOCK005),
-    ("TMO001", ("go",), rule_TMO001),
+    ("TMO001", ("go", "js"), rule_TMO001),
     ("XSS007", ("rb",), rule_XSS007),
     ("XSS008", ("cs",), rule_XSS008),
     ("LS001", ("js",), rule_LS001),
@@ -20420,8 +21964,9 @@ RULES = [
     ("KUB002", ("yaml",), rule_KUB002),
     ("KUB003", ("yaml",), rule_KUB003),
     ("KUB004", ("yaml",), rule_KUB004),
+    ("KUB007", ("yaml",), rule_KUB007),
     ("XPATH001", ("js", "py", "php", "rb", "cs", "rs"), rule_XPATH001),
-    ("SES001", ("php",), rule_SES001),
+    ("SES001", ("php", "py"), rule_SES001),
 
 ]
 
@@ -20452,6 +21997,8 @@ RULE_CWE = {
     "DOS001": "CWE-400",
     # Native plugin loaded from a user-controlled path (CWE-829).
     "PLG001": "CWE-829",
+    # Native library loaded from a user-controlled path (CWE-829).
+    "LIB002": "CWE-829",
     # Go HTTP server with no timeouts (CWE-400).
     "TMO001": "CWE-400",
     # assert as validation (CWE-617); cleartext protocols (CWE-319);
@@ -20471,7 +22018,7 @@ RULE_CWE = {
     # unpinned images (CWE-829).
     "TF001": "CWE-732", "TF002": "CWE-200", "TF003": "CWE-311",
     "TF004": "CWE-284", "KUB001": "CWE-250", "KUB002": "CWE-250",
-    "KUB003": "CWE-200", "KUB004": "CWE-829",
+    "KUB003": "CWE-200", "KUB004": "CWE-829", "KUB007": "CWE-693",
     # SQL injection (CWE-89).
     "SQLI001": "CWE-89", "SQLI002": "CWE-89", "SQLI003": "CWE-89",
     "SQLI004": "CWE-89", "SQLI005": "CWE-89", "SQLI006": "CWE-89", "SQLI007": "CWE-89",
@@ -20944,7 +22491,7 @@ def _load_all_rule_meta():
     order. The rule functions stay the single source of truth — the
     literals are re-read from this file's AST — but the file is parsed
     a single time and the result cached, so emitting SARIF (which needs
-    all 125 rules, fired or not) stays fast. Returns {} when the file
+    all 126 rules, fired or not) stays fast. Returns {} when the file
     cannot be read.
     """
     global _ALL_RULE_META

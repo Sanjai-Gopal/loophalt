@@ -413,3 +413,93 @@ public async Task UploadBodyCtx(HttpContext context)
     using var ms3 = new MemoryStream();
     await context.Request.Body.CopyToAsync(ms3); // DOS001
 }
+
+// --- Issue #711: SSH001 SSH.NET host key accepted unconditionally ---
+public void ConnectSshUnverified()
+{
+    var sshClient = new SshClient("example.com", "alice", "password");
+    sshClient.HostKeyReceived += (sender, e) => { e.CanTrust = true; }; // SSH001
+    sshClient.HostKeyReceived += (sender, e) => e.CanTrust = true; // SSH001
+    sshClient.HostKeyReceived += delegate(object sender, HostKeyEventArgs e) { e.CanTrust = true; }; // SSH001
+    sshClient.HostKeyReceived += TrustAnyHostKey; // SSH001
+    sshClient.Connect();
+}
+
+public void TrustAnyHostKey(object sender, HostKeyEventArgs e)
+{
+    e.CanTrust = true;
+}
+
+// --- Issue #781: CORS002 C# — AllowAnyOrigin + AllowCredentials / SetIsOriginAllowed(_ => true) ---
+public void ConfigureCorsInsecure(CorsPolicyBuilder policy)
+{
+    policy.AllowAnyOrigin().AllowCredentials(); // CORS002
+    policy.SetIsOriginAllowed(_ => true); // CORS002
+}
+
+// SSTI001 (issue #705): C# template engines rendering user input AS the template.
+public async Task RenderUserTemplate(HttpRequest Request)
+{
+    var userTemplate = Request.Query["template"]; // tainted
+    var engine = new RazorLightEngineBuilder().Build();
+    var html = await engine.CompileRenderStringAsync("key", userTemplate, null); // SSTI001 (tainted template)
+    var html2 = await engine.CompileRenderStringAsync("key", "Hello " + userTemplate, null); // SSTI001 (concat)
+    var html3 = await engine.CompileRenderStringAsync("key", $"Hello {userTemplate}", null); // SSTI001 (interpolation)
+    var keyed = await engine.CompileRenderAsync(userTemplate, null); // SSTI001 (dynamic key)
+    var parsed = Scriban.Template.Parse(userTemplate); // SSTI001 (Scriban, tainted)
+    var parsed2 = Scriban.Template.Parse("Hello " + userTemplate); // SSTI001 (Scriban, concat)
+    var compiled = RazorEngine.Engine.Razor.RunCompile(userTemplate, "key", null, null); // SSTI001 (RazorEngine)
+    var parsedRazor = RazorEngine.Engine.Razor.Parse(userTemplate, null); // SSTI001 (RazorEngine Parse)
+// --- Issue #779: SEC007 credential in URL query string (C#) ---
+public async Task FetchWithCredentialInUrl(string token, string apiKey)
+{
+    var http = new HttpClient();
+    var resp = await http.GetAsync("https://api.example.com/data?api_key=<redacted>"); // SEC007 (literal)
+    var resp2 = await http.GetAsync($"https://api.example.com/data?token=<redacted>"); // SEC007 (interpolated)
+    var keyUrl = "https://api.example.com/data?api_key=" + apiKey;
+    var resp3 = await http.PostAsync(keyUrl, null); // SEC007 (variable-built URL)
+    var request = new HttpRequestMessage(HttpMethod.Get, "https://api.example.com/data?password=<redacted>"); // SEC007 (message URL)
+    var resp4 = await http.SendAsync(request); // SEC007 (request message variable)
+    var resp5 = await http.GetStringAsync("https://api.example.com/data?access_token=<redacted>"); // SEC007 (GetStringAsync)
+    var resp6 = await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://api.example.com/data?token=<redacted>")); // SEC007 (inline message)
+}
+// --- Issue #709: ERR001 exception details sent to the client ---
+public IActionResult LeakExceptionMessage()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex) { return StatusCode(500, ex.Message); } // ERR001
+}
+
+public IResult LeakExceptionToString()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex) { return Results.Problem(ex.ToString()); } // ERR001
+}
+
+public IResult LeakExceptionBadRequest()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex) { return Results.BadRequest(ex.Message); } // ERR001
+}
+
+public IActionResult LeakStackTrace()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex) { return Content(ex.StackTrace); } // ERR001
+}
+
+public IResult LeakExceptionAssigned()
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex)
+    {
+        var problem = Results.Problem(ex.Message); // ERR001
+        return problem;
+    }
+}
+
+public void LeakExceptionWrite(HttpResponse Response)
+{
+    try { throw new Exception("boom"); }
+    catch (Exception ex) { Response.Write(ex.Message); } // ERR001
+}

@@ -262,6 +262,17 @@ import argon2
 strong_hash = bcrypt.hashpw(pw_bytes, bcrypt.gensalt(rounds=12))  # CRY007-safe: recommended cost
 strong_ph = argon2.PasswordHasher(time_cost=3, memory_cost=65536)  # CRY007-safe: at/above OWASP minimums
 
+# --- Issue #389: a same-named local must not taint the module variable ---
+q389 = "SELECT * FROM users WHERE id = 1"  # module-level safe literal
+
+
+def scope_shadow_389():
+    q389 = "SELECT * FROM users WHERE id = " + request.args.get("id")
+    return q389
+
+
+cursor.execute(q389)  # SQLI002-safe: the module q389 is a literal
+
 # --- Issue #571: SEC007 safe counterparts (must stay silent) ---
 import requests
 
@@ -360,3 +371,27 @@ def upload_bounded(request):
 
 
 # A request.get_data() call named only in a comment is inert text.
+# --- Issue #927: SES001 safe shapes (Django login) ---
+def login_with_auth_login(request):
+    user = authenticate(request, username=request.POST.get("u"), password=request.POST.get("p"))
+    auth.login(request, user)  # SES001-safe: Django rotates the key
+    return user
+
+
+def login_with_cycle_key(request):
+    user = authenticate(request, username=request.POST.get("u"), password=request.POST.get("p"))
+    request.session.cycle_key()  # SES001-safe: rotate before the write
+    request.session["user_id"] = user.id
+    return user
+
+
+def login_commented_write(request):
+    user = authenticate(request, username=request.POST.get("u"), password=request.POST.get("p"))
+    # request.session["user_id"] = user.id  # SES001-safe: comment is inert
+    return user
+
+
+def store_display_preference(request):
+    # No authenticate() in this function: an ordinary session write.
+    request.session["theme"] = "dark"  # SES001-safe
+    return request
