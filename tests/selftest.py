@@ -343,6 +343,7 @@ EXPECTED = {
     # PATH001 also fires on the inline concatenation below: any dynamic
     # path argument to a file sink counts as user-influenced there.
     "mktemp_vuln.js": {"PATH003", "PATH001"},
+    "mktemp_vuln.php": {"PATH003", "PATH001"},
     "tf_vuln.tf": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006", "TF001", "TF002", "TF003", "TF004", },
     "k8s_vuln.yaml": {"KUB007", "KUB001", "KUB002", "KUB003", "KUB004", "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006", },
     "go_vuln.go": {"SEC006", "SEC001", "SEC002", "SEC005", "SQLI003", "CMD003", "CRY003", "CRY004", "RAND003",
@@ -397,6 +398,7 @@ CLEAN = ["py_concat_clean.py", "php_concat_clean.php",
          "js_clean.js", "ts_clean.ts", "ts_clean.mts", "php_clean.phtml", "py_clean.py", "go_clean.go",
          "php_clean.php", "blade_clean.blade.php", "all_clean.js", "v2_clean.js", "v2_clean.py",
          "v2_clean.php", "v2_clean.go", "mktemp_clean.py", "mktemp_clean.js",
+         "mktemp_clean.php",
          "go_text_template_clean.go", "ruby_clean.rb", "ruby_clean.erb",
          "ruby_redirect_clean.rb", "tf_clean.tf", "k8s_clean.yaml",
          "cs_clean.cs", "cs_razor_clean.cshtml",
@@ -477,7 +479,7 @@ PINNED_MATRIX = {
     ("NOSQL001", "cs"), ("NOSQL001", "go"), ("NOSQL001", "js"), ("NOSQL001", "php"), ("NOSQL001", "py"),
     ("PATH001", "go"), ("PATH001", "js"), ("PATH001", "php"), ("PATH001", "py"), ("PATH001", "rb"),
     ("PATH001", "rs"), ("PATH002", "go"), ("PATH002", "js"), ("PATH002", "php"),
-    ("PATH002", "py"), ("PATH002", "rs"), ("PATH003", "py"), ("PATH003", "js"), ("PERM001", "rs"), ("PERM001", "cs"),
+    ("PATH002", "py"), ("PATH002", "rs"), ("PATH003", "py"), ("PATH003", "js"), ("PATH003", "php"), ("PERM001", "rs"), ("PERM001", "cs"),
     ("PPROF001", "go"), ("PROTO001", "js"), ("RAND001", "js"), ("RAND002", "py"),
     ("RAND003", "go"), ("RAND004", "php"), ("RAND005", "rb"), ("REDIR001", "go"),
     ("REDIR001", "js"), ("REDIR001", "php"), ("REDIR001", "py"), ("REDIR001", "rb"),
@@ -692,6 +694,99 @@ class TestFixtures(unittest.TestCase):
                         "const path = require('path');\n"
                         "const crypto = require('crypto');\n" + body)
                 findings = self._scan_source(code, ".js")
+                self.assertNotIn("PATH003", rule_ids(findings), name)
+
+    def test_path003_php_predictable_temp_path(self):
+        """PATH003 flags a sys_get_temp_dir() (or /tmp/) path built
+        from uniqid() / rand() / mt_rand() / time() / getmypid() — or
+        a fixed name — and written with file_put_contents / fopen /
+        fwrite (issue #966); tempnam()/tmpfile(), fopen() with the 'x'
+        mode, crypto-random names and commented-out code stay silent."""
+        vuln = {
+            "var + file_put_contents":
+                "$p = sys_get_temp_dir() . '/up-' . uniqid() . '.tmp';\n"
+                "file_put_contents($p, $data);\n",
+            "var + fopen/fwrite":
+                "$p = sys_get_temp_dir() . '/r-' . rand(0, 999999) . '.tmp';\n"
+                "$fh = fopen($p, 'w');\n"
+                "fwrite($fh, $data);\n",
+            "var + fopen/fputs":
+                "$p = '/tmp/mr-' . mt_rand() . '.tmp';\n"
+                "$fh = fopen($p, 'w+');\n"
+                "fputs($fh, $data);\n",
+            "inline file_put_contents":
+                "file_put_contents('/tmp/inline-' . time() . '.tmp', $data);\n",
+            "getmypid":
+                "$p = sys_get_temp_dir() . '/w-' . getmypid() . '.tmp';\n"
+                "file_put_contents($p, $data);\n",
+            "double-quoted interpolation":
+                "$id = uniqid();\n"
+                "$p = sys_get_temp_dir() . \"/up-$id.tmp\";\n"
+                "file_put_contents($p, $data);\n",
+            "fixed literal name":
+                "file_put_contents('/tmp/fixed-name.txt', $data);\n",
+            "fixed sys_get_temp_dir name":
+                "$p = sys_get_temp_dir() . '/fixed-name.txt';\n"
+                "file_put_contents($p, $data);\n",
+            ".= across statements":
+                "$p = '/tmp/part-';\n"
+                "$p .= uniqid();\n"
+                "file_put_contents($p, $data);\n",
+            "same-line build and write":
+                "$p = '/tmp/x-' . uniqid(); file_put_contents($p, $data);\n",
+            "leading backslash":
+                "\\file_put_contents('/tmp/bs-' . uniqid(), $data);\n",
+        }
+        for name, body in vuln.items():
+            with self.subTest(case=name):
+                code = "<?php\n" + body
+                findings = self._scan_source(code, ".php")
+                self.assertIn("PATH003", rule_ids(findings), name)
+        clean = {
+            "tempnam":
+                "$p = tempnam(sys_get_temp_dir(), 'up-');\n"
+                "file_put_contents($p, $data);\n",
+            "tmpfile":
+                "$fh = tmpfile();\n"
+                "fwrite($fh, $data);\n",
+            "fopen x mode":
+                "$p = sys_get_temp_dir() . '/up-' . uniqid() . '.tmp';\n"
+                "$fh = fopen($p, 'x');\n"
+                "fwrite($fh, $data);\n",
+            "fopen r mode":
+                "$p = sys_get_temp_dir() . '/up-' . uniqid() . '.tmp';\n"
+                "$fh = fopen($p, 'r');\n",
+            "crypto-random suffix":
+                "$p = sys_get_temp_dir() . '/up-' . bin2hex(random_bytes(8)) . '.tmp';\n"
+                "file_put_contents($p, $data);\n",
+            "random_int suffix":
+                "$p = '/tmp/up-' . random_int(0, 999999) . '.tmp';\n"
+                "file_put_contents($p, $data);\n",
+            "non-tmp directory":
+                "$p = '/var/log/app-' . uniqid() . '.log';\n"
+                "file_put_contents($p, $data);\n",
+            "no sink":
+                "$p = '/tmp/upload-' . uniqid() . '.tmp';\n",
+            "reassigned to tempnam":
+                "$p = '/tmp/stale-' . uniqid() . '.tmp';\n"
+                "$p = tempnam(sys_get_temp_dir(), 'up-');\n"
+                "file_put_contents($p, $data);\n",
+            "line comment":
+                "// $p = sys_get_temp_dir() . '/up-' . uniqid(); file_put_contents($p, $data);\n",
+            "single-line block comment":
+                "/* file_put_contents('/tmp/block-' . uniqid(), $data); */\n",
+            "multi-line block comment":
+                "/*\n"
+                "$p = '/tmp/multi-' . uniqid();\n"
+                "file_put_contents($p, $data);\n"
+                "*/\n",
+            "sink named in a string":
+                "$s = \"file_put_contents('/tmp/x-' . uniqid(), $data)\";\n",
+        }
+        for name, body in clean.items():
+            with self.subTest(case=name):
+                code = "<?php\n" + body
+                findings = self._scan_source(code, ".php")
                 self.assertNotIn("PATH003", rule_ids(findings), name)
 
     def test_vulnerable_fixtures(self):
@@ -13626,12 +13721,14 @@ class TestCache(unittest.TestCase):
         ported to C# (issue #779), and to 167 when LIB001 was
         ported to JavaScript (issue #970; version assigned by
         the maintainer for this PR), and to 181 when ERR001 was
-        ported to C# (issue #709); the version-3
+        ported to C# (issue #709), and to 186 for the post-quantum
+        CRY008-CRY011 rules, and to 189 when PATH003 was
+        ported to PHP (issue #966); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 186,
-                         "CACHE_VERSION must be 186 after the post-quantum CRY008-CRY011 rules landed on top of the ERR001 C# port (issue #709) landed on top of the LIB001 JS port (issue #970) landed on top of the SEC007 C# port (issue #779) landed on top of the LOG001 Rust port (issue #838) landed on top of the CRY003 Rust port (issue #696) landed on top of the DBG001 Rust port (issue #930) landed on top of the LIB001 PHP port (issue #924) landed on top of the TMO001 JS port (issue #857) landed on top of the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
+        self.assertEqual(loophalt.CACHE_VERSION, 189,
+                         "CACHE_VERSION must be 189 after the PATH003 PHP port (issue #966) landed on top of the post-quantum CRY008-CRY011 rules landed on top of the ERR001 C# port (issue #709) landed on top of the LIB001 JS port (issue #970) landed on top of the SEC007 C# port (issue #779) landed on top of the LOG001 Rust port (issue #838) landed on top of the CRY003 Rust port (issue #696) landed on top of the DBG001 Rust port (issue #930) landed on top of the LIB001 PHP port (issue #924) landed on top of the TMO001 JS port (issue #857) landed on top of the SSTI001 C# port (issue #705) landed on top of the CORS002 C# port (issue #781) landed on top of the LIB002 Rust rule (issue #859) landed on top of Python taint learned function scope (issue #389) landed on top of the SES001 Python port (issue #927) landed on top of the SSH001 C# port (issue #711) landed on top of the DOS001 JavaScript port (issue #917) landed on top of the DOS001 C# port (issue #920) landed on top of the PATH003 JavaScript port (issue #923) landed on top of HDR002's Ruby gate widened to ActionController::API (issue #854 follow-up) landed on top of the XSS005 PHP/Blade port (issue #913) landed on top of the DOS001 Python port (issue #916) landed on top of the HDR002 Ruby port (issue #854) landed on top of the MASS001 Rust port (issue #915) landed on top of the XSS005 C# port (issue #848) landed on top of the DISP001 C# port (issue #846) landed on top of the CLEAR001 Rust port (issue #840) landed on top of the ASSERT001 C# port (issue #851) landed on top of the CRY005 Rust port (issue #835) landed on top of the SQLI scalar-cast fix (issue #903) landed on top of DESER004 learned the other unsafe .NET deserializers (issue #505) landed on top of the DESER001 C# port (issue #842) landed on top of the CRY007 Ruby port (issue #712) landed on top of the HDR002 PHP port "
                          "(issue #853) landed on top of the XSS005 Ruby port "
                          "(issue #847) landed on top of the SES001 addition "
                          "(issue #720) landed on top of the PERM001 C# port "                         "(issue #839) landed on top of the XPATH001 Rust port "
